@@ -63,6 +63,8 @@ import {
   parseDarkTunnelLine,
 } from '../utils/ssh';
 
+export type VpnProtocol = 'SSH-PAYLOAD' | 'SLOWDNS';
+
 export interface VpnClientRecord {
   clientId: string;
   clientName: string;
@@ -84,6 +86,11 @@ export interface VpnClientRecord {
   configRevision: number;
   serverRevision?: number;
   serverNotice?: string;
+  protocol?: VpnProtocol;
+  slowDnsNameserver?: string;
+  slowDnsPubkey?: string;
+  slowDnsResolver?: string;
+  slowDnsSshPort?: number;
   ownerUid: string;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
@@ -178,6 +185,11 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
   const [maxConnectionsInput, setMaxConnectionsInput] = useState<number>(DEFAULT_SSH_LIMIT);
   const [expireDaysInput, setExpireDaysInput] = useState<number>(DEFAULT_SSH_DAYS);
   const [lockConfigInput, setLockConfigInput] = useState<boolean>(true);
+  const [protocolInput, setProtocolInput] = useState<VpnProtocol>('SSH-PAYLOAD');
+  const [slowDnsNsInput, setSlowDnsNsInput] = useState<string>('');
+  const [slowDnsPubkeyInput, setSlowDnsPubkeyInput] = useState<string>('');
+  const [slowDnsResolverInput, setSlowDnsResolverInput] = useState<string>('1.1.1.1');
+  const [slowDnsSshPortInput, setSlowDnsSshPortInput] = useState<number>(22);
   const [submittingClient, setSubmittingClient] = useState<boolean>(false);
   const [formError, setFormError] = useState<string>('');
 
@@ -341,6 +353,11 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
             configRevision: Number(data.configRevision || 1),
             serverRevision: typeof data.serverRevision === 'number' ? data.serverRevision : 1,
             serverNotice: typeof data.serverNotice === 'string' ? data.serverNotice : '',
+            protocol: data.protocol === 'SLOWDNS' ? 'SLOWDNS' : 'SSH-PAYLOAD',
+            slowDnsNameserver: typeof data.slowDnsNameserver === 'string' ? data.slowDnsNameserver : '',
+            slowDnsPubkey: typeof data.slowDnsPubkey === 'string' ? data.slowDnsPubkey : '',
+            slowDnsResolver: typeof data.slowDnsResolver === 'string' ? data.slowDnsResolver : '1.1.1.1',
+            slowDnsSshPort: Number(data.slowDnsSshPort || 22),
             ownerUid: String(data.ownerUid || ''),
             createdAt: data.createdAt || null,
             updatedAt: data.updatedAt || null,
@@ -453,7 +470,8 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
 
   /** Génère un token shifu://config/... pour un client (importable dans l'APK) */
   const buildClientImportToken = (client: VpnClientRecord): string => {
-    return buildShifuConfigToken({
+    const protocol: VpnProtocol = client.protocol === 'SLOWDNS' ? 'SLOWDNS' : 'SSH-PAYLOAD';
+    const base: Record<string, unknown> = {
       remark: client.remark || 'SHIFU VPN',
       sshHost: client.sshHost,
       sshPort: client.sshPort,
@@ -465,9 +483,20 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
       locked: client.locked !== false,
       expire_date: client.expireDate || undefined,
       dataQuotaBytes: client.quotaBytes > 0 ? client.quotaBytes : 0,
-      protocol: 'SSH-PAYLOAD',
+      protocol,
       clientId: client.clientId,
-    });
+    };
+    if (protocol === 'SLOWDNS') {
+      base.slowDnsNameserver = client.slowDnsNameserver || '';
+      base.slowDnsPubkey = client.slowDnsPubkey || '';
+      base.slowDnsResolver = client.slowDnsResolver || '1.1.1.1';
+      base.slowDnsSshPort = client.slowDnsSshPort || 22;
+      // Champs alias attendus par certaines apps SlowDNS
+      base.nameserver = client.slowDnsNameserver || '';
+      base.pubkey = client.slowDnsPubkey || '';
+      base.resolver = client.slowDnsResolver || '1.1.1.1';
+    }
+    return buildShifuConfigToken(base);
   };
 
   /** Token du serveur actif (activation générique / tout le monde) */
@@ -511,9 +540,34 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
       setFormError('Veuillez saisir un quota valide (> 0 Go) ou choisir Ilimitado.');
       return;
     }
+    if (protocolInput === 'SLOWDNS') {
+      if (!slowDnsNsInput.trim() || !slowDnsPubkeyInput.trim()) {
+        setFormError('SlowDNS : nameserver (NS) et clé publique (pubkey) sont obligatoires.');
+        return;
+      }
+    }
 
     const quotaBytes = isUnlimitedInput ? 0 : Math.round(quotaNum * 1024 * 1024 * 1024);
     const expireDate = addDaysIso(expireDaysInput || activeExpiryDays || DEFAULT_SSH_DAYS);
+    const effectivePayload =
+      protocolInput === 'SLOWDNS'
+        ? activePayload && activePayload.length >= 5
+          ? activePayload
+          : 'SLOWDNS_PLACEHOLDER'
+        : activePayload;
+    const protocolFields = {
+      protocol: protocolInput as VpnProtocol,
+      slowDnsNameserver: protocolInput === 'SLOWDNS' ? slowDnsNsInput.trim().slice(0, 255) : '',
+      slowDnsPubkey: protocolInput === 'SLOWDNS' ? slowDnsPubkeyInput.trim().slice(0, 128) : '',
+      slowDnsResolver:
+        protocolInput === 'SLOWDNS'
+          ? (slowDnsResolverInput.trim() || '1.1.1.1').slice(0, 64)
+          : '1.1.1.1',
+      slowDnsSshPort:
+        protocolInput === 'SLOWDNS'
+          ? Math.max(1, Math.min(65535, Math.round(slowDnsSshPortInput || 22)))
+          : 22,
+    };
 
     setSubmittingClient(true);
     const docPath = `vpn_clients/${cleanId}`;
@@ -531,7 +585,7 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
           udpgwPort: activeUdpgwPort,
           sshUser: activeSshUser.slice(0, 80),
           sshPass: activeSshPass.slice(0, 128),
-          payload: activePayload,
+          payload: effectivePayload,
           maxConnections: cleanLimit,
           quotaGb: quotaNum,
           quotaBytes,
@@ -542,10 +596,11 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
           usageKey: String(prev.usageKey || `uk_${cleanId}_${Date.now()}`),
           configRevision: nextRev,
           serverRevision,
-          serverNotice: `Compte activé sur le serveur ${activeRemark} (Rev #${serverRevision})`,
+          serverNotice: `Compte activé (${protocolInput}) sur ${activeRemark} (Rev #${serverRevision})`,
+          ...protocolFields,
           updatedAt: serverTimestamp(),
         });
-        onShowToast(`Compte ${cleanId} réactivé et configuré (verrouillé) en temps réel !`);
+        onShowToast(`Compte ${cleanId} réactivé (${protocolInput}) en temps réel !`);
       } else {
         await setDoc(doc(db, 'vpn_clients', cleanId), {
           clientId: cleanId,
@@ -556,7 +611,7 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
           udpgwPort: activeUdpgwPort,
           sshUser: activeSshUser.slice(0, 80),
           sshPass: activeSshPass.slice(0, 128),
-          payload: activePayload,
+          payload: effectivePayload,
           maxConnections: cleanLimit,
           quotaGb: quotaNum,
           quotaBytes,
@@ -567,13 +622,14 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
           usageKey: `uk_${cleanId.replace(/[^A-Z0-9]/g, '')}_${Date.now().toString(36)}`,
           configRevision: 1,
           serverRevision,
-          serverNotice: `Compte activé sur le serveur ${activeRemark}`,
+          serverNotice: `Compte activé (${protocolInput}) sur ${activeRemark}`,
+          ...protocolFields,
           ownerUid: user.uid,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
         onShowToast(
-          `Compte ${cleanId} activé ! Configuration verrouillée envoyée vers l'APK.`
+          `Compte ${cleanId} activé (${protocolInput}) ! Config envoyée vers l'APK.`
         );
       }
 
@@ -1381,6 +1437,80 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
                 </div>
               )}
             </div>
+
+            {/* Protocole : SSH-Payload ou SlowDNS */}
+            <div className="space-y-2">
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Protocole envoyé à l’APK
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setProtocolInput('SSH-PAYLOAD')}
+                  className={`min-h-[40px] rounded-xl text-xs font-bold border transition-colors ${
+                    protocolInput === 'SSH-PAYLOAD'
+                      ? 'bg-pink-500/15 border-pink-500 text-pink-600 dark:text-pink-400'
+                      : 'bg-slate-50 dark:bg-[#0D0A11] border-slate-200 dark:border-pink-900/40 text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  SSH-Payload
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setProtocolInput('SLOWDNS')}
+                  className={`min-h-[40px] rounded-xl text-xs font-bold border transition-colors ${
+                    protocolInput === 'SLOWDNS'
+                      ? 'bg-indigo-500/15 border-indigo-500 text-indigo-600 dark:text-indigo-400'
+                      : 'bg-slate-50 dark:bg-[#0D0A11] border-slate-200 dark:border-pink-900/40 text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  SlowDNS
+                </button>
+              </div>
+            </div>
+
+            {protocolInput === 'SLOWDNS' && (
+              <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/5 p-3 space-y-2">
+                <p className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-300">
+                  Paramètres SlowDNS (dnstt)
+                </p>
+                <input
+                  type="text"
+                  value={slowDnsNsInput}
+                  onChange={(e) => setSlowDnsNsInput(e.target.value)}
+                  placeholder="Nameserver (ex: ns.exemple.com)"
+                  className="w-full min-h-[36px] px-3 rounded-lg bg-white dark:bg-[#15101A] border border-indigo-200 dark:border-indigo-900/50 text-xs"
+                />
+                <input
+                  type="text"
+                  value={slowDnsPubkeyInput}
+                  onChange={(e) => setSlowDnsPubkeyInput(e.target.value)}
+                  placeholder="Clé publique (pubkey)"
+                  className="w-full min-h-[36px] px-3 rounded-lg bg-white dark:bg-[#15101A] border border-indigo-200 dark:border-indigo-900/50 text-xs font-mono"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    value={slowDnsResolverInput}
+                    onChange={(e) => setSlowDnsResolverInput(e.target.value)}
+                    placeholder="Resolver (1.1.1.1)"
+                    className="w-full min-h-[36px] px-3 rounded-lg bg-white dark:bg-[#15101A] border border-indigo-200 dark:border-indigo-900/50 text-xs"
+                  />
+                  <input
+                    type="number"
+                    min={1}
+                    max={65535}
+                    value={slowDnsSshPortInput}
+                    onChange={(e) => setSlowDnsSshPortInput(Number(e.target.value) || 22)}
+                    placeholder="Port SSH"
+                    className="w-full min-h-[36px] px-3 rounded-lg bg-white dark:bg-[#15101A] border border-indigo-200 dark:border-indigo-900/50 text-xs"
+                  />
+                </div>
+                <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                  Host / user / pass SSH viennent du serveur actif ci-dessus. L’APK basculera en mode SlowDNS.
+                </p>
+              </div>
+            )}
 
             <label className="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-[#0D0A11] border border-slate-200/80 dark:border-pink-900/35 cursor-pointer">
               <div>
