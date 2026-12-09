@@ -476,7 +476,14 @@ export default function App() {
   // Persistent Installation ID (XB-XXXX-XXXX)
   const [installationId] = useState<string>(() => {
     const saved = localStorage.getItem('shifu_installation_id');
-    if (saved) return saved;
+    if (saved) {
+      if (saved.startsWith('SHIFU-') && /^SHIFU-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(saved)) {
+        const migrated = `XB-${saved.slice(6)}`;
+        localStorage.setItem('shifu_installation_id', migrated);
+        return migrated;
+      }
+      return saved;
+    }
     const id = generateDeviceId();
     localStorage.setItem('shifu_installation_id', id);
     return id;
