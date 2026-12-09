@@ -104,8 +104,22 @@ const ADMIN_EMAILS = [
   'djiogofoyet@gmail.com',
 ];
 
+/** Mot de passe d'accès sécurisé à l'espace admin (panel) */
+const ADMIN_PANEL_PASSWORD = 'RTOMEQUEST';
+
 const SERVER_LIFESPAN_DAYS = 5;
 const SERVER_ROTATION_DAYS = 4;
+
+/** Encode un objet JSON en token shifu://config/... importable par l'APK */
+function buildShifuConfigToken(payload: Record<string, unknown>): string {
+  const json = JSON.stringify(payload);
+  // base64url (sans padding) pour coller proprement dans un URI
+  const b64 = btoa(unescape(encodeURIComponent(json)))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
+  return `shifu://config/${b64}`;
+}
 
 export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
   user,
@@ -118,6 +132,17 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
   const [checkingAdmin, setCheckingAdmin] = useState<boolean>(true);
   const [signingIn, setSigningIn] = useState<boolean>(false);
   const [signInError, setSignInError] = useState<string>('');
+  // Accès sécurisé par mot de passe (RTOMEQUEST) — session locale panel
+  const [passwordUnlocked, setPasswordUnlocked] = useState<boolean>(() => {
+    try {
+      return sessionStorage.getItem('shifu_admin_pw') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [passwordInput, setPasswordInput] = useState<string>('');
+  const [passwordError, setPasswordError] = useState<string>('');
+  const [showPassword, setShowPassword] = useState<boolean>(false);
 
   // Active Master Server state (already ordered for one-click user activation & 4-day rotation)
   const [activeRemark, setActiveRemark] = useState<string>(DEFAULT_SSH_REMARK);
@@ -183,10 +208,21 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
   const parsedServerLine = useMemo(() => parseDarkTunnelLine(serverLineInput), [serverLineInput]);
 
   // Verify admin privileges once auth state resolves
+  // Autorise : email admin Google OU session mot de passe RTOMEQUEST
   useEffect(() => {
     let active = true;
     const verifyRole = async () => {
       if (!authReady) return;
+
+      // Session mot de passe : accès UI admin (lecture/écriture Firestore nécessite encore Google)
+      if (passwordUnlocked) {
+        if (active) {
+          setIsAdminVerified(true);
+          setCheckingAdmin(false);
+        }
+        return;
+      }
+
       if (!user) {
         if (active) {
           setIsAdminVerified(false);
@@ -222,10 +258,11 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
     return () => {
       active = false;
     };
-  }, [user, authReady]);
+  }, [user, authReady, passwordUnlocked]);
 
   // Listen to Master VPS Settings & Connected Users in real time
   useEffect(() => {
+    // Firestore temps réel nécessite une session Google (rules isAdmin)
     if (!authReady || !user || !isAdminVerified) {
       setClients([]);
       return;
@@ -378,6 +415,77 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
     } finally {
       setSigningIn(false);
     }
+  };
+
+  /** Connexion sécurisée par mot de passe panel (RTOMEQUEST) */
+  const handlePasswordLogin = (e: React.FormEvent) => {
+    e.preventDefault();
+    setPasswordError('');
+    const entered = passwordInput.trim();
+    if (entered === ADMIN_PANEL_PASSWORD) {
+      try {
+        sessionStorage.setItem('shifu_admin_pw', '1');
+      } catch {
+        /* ignore */
+      }
+      setPasswordUnlocked(true);
+      setIsAdminVerified(true);
+      setPasswordInput('');
+      onShowToast('Espace admin déverrouillé (mot de passe). Connectez-vous aussi avec Google pour écrire dans Firestore.');
+    } else {
+      setPasswordError('Mot de passe incorrect. Accès refusé.');
+      onShowToast('Mot de passe admin incorrect.');
+    }
+  };
+
+  const handlePasswordLogout = () => {
+    try {
+      sessionStorage.removeItem('shifu_admin_pw');
+    } catch {
+      /* ignore */
+    }
+    setPasswordUnlocked(false);
+    if (!user) {
+      setIsAdminVerified(false);
+    }
+    onShowToast('Session mot de passe fermée.');
+  };
+
+  /** Génère un token shifu://config/... pour un client (importable dans l'APK) */
+  const buildClientImportToken = (client: VpnClientRecord): string => {
+    return buildShifuConfigToken({
+      remark: client.remark || 'SHIFU VPN',
+      sshHost: client.sshHost,
+      sshPort: client.sshPort,
+      udpgwPort: client.udpgwPort,
+      sshUser: client.sshUser,
+      sshPass: client.sshPass,
+      payload: client.payload,
+      limit: client.maxConnections,
+      locked: client.locked !== false,
+      expire_date: client.expireDate || undefined,
+      dataQuotaBytes: client.quotaBytes > 0 ? client.quotaBytes : 0,
+      protocol: 'SSH-PAYLOAD',
+      clientId: client.clientId,
+    });
+  };
+
+  /** Token du serveur actif (activation générique / tout le monde) */
+  const buildActiveServerToken = (): string => {
+    return buildShifuConfigToken({
+      remark: activeRemark || 'SHIFU VPN',
+      sshHost: activeSshHost,
+      sshPort: activeSshPort,
+      udpgwPort: activeUdpgwPort,
+      sshUser: activeSshUser,
+      sshPass: activeSshPass,
+      payload: activePayload,
+      limit: DEFAULT_SSH_LIMIT,
+      locked: true,
+      expire_date: addDaysIso(activeExpiryDays),
+      dataQuotaBytes: 0,
+      protocol: 'SSH-PAYLOAD',
+    });
   };
 
   // ACTION 1: Activate a user account by ID using the active ordered server configuration (locked in APK)
@@ -889,8 +997,53 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
             className="w-full min-h-[46px] rounded-xl bg-gradient-to-r from-pink-500 to-rose-600 hover:from-pink-600 hover:to-rose-700 disabled:opacity-60 text-white font-bold text-sm flex items-center justify-center gap-2 transition-all shadow-lg shadow-pink-500/25"
           >
             <LogIn size={17} />
-            <span>{signingIn ? 'Connexion en cours...' : 'Se connecter au Panel de Contrôle'}</span>
+            <span>{signingIn ? 'Connexion en cours...' : 'Se connecter avec Google'}</span>
           </button>
+
+          {/* Accès sécurisé par mot de passe RTOMEQUEST */}
+          <div className="rounded-2xl border border-pink-200/70 dark:border-pink-900/40 bg-pink-50/40 dark:bg-[#0D0A11] p-4 space-y-3 text-left">
+            <div className="flex items-center gap-2 text-xs font-bold text-slate-800 dark:text-slate-100">
+              <Lock size={14} className="text-pink-500" />
+              <span>Espace admin sécurisé (mot de passe)</span>
+            </div>
+            <form onSubmit={handlePasswordLogin} className="space-y-2">
+              <div className="relative">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  value={passwordInput}
+                  onChange={(e) => {
+                    setPasswordInput(e.target.value);
+                    setPasswordError('');
+                  }}
+                  placeholder="Mot de passe admin"
+                  autoComplete="current-password"
+                  className="w-full min-h-[42px] rounded-xl border border-pink-200 dark:border-pink-900/50 bg-white dark:bg-[#15101A] px-3 pr-10 text-sm text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-pink-500/40"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-pink-500"
+                  title={showPassword ? 'Masquer' : 'Afficher'}
+                >
+                  {showPassword ? <Lock size={14} /> : <Key size={14} />}
+                </button>
+              </div>
+              {passwordError && (
+                <p className="text-[11px] text-rose-500 font-medium">{passwordError}</p>
+              )}
+              <button
+                type="submit"
+                className="w-full min-h-[42px] rounded-xl bg-slate-900 dark:bg-pink-600 hover:bg-slate-800 dark:hover:bg-pink-500 text-white font-bold text-xs flex items-center justify-center gap-2 transition-colors"
+              >
+                <ShieldCheck size={15} />
+                <span>Déverrouiller l’espace admin</span>
+              </button>
+            </form>
+            <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-relaxed">
+              Le mot de passe ouvre l’interface. Pour activer des clients et écrire dans Firestore, connectez-vous aussi avec un compte Google admin.
+            </p>
+          </div>
+
           <button
             onClick={onJumpToClientSimulator}
             className="w-full min-h-[42px] rounded-xl bg-slate-100 dark:bg-[#1E1626] hover:bg-slate-200 dark:hover:bg-[#271C32] text-slate-700 dark:text-slate-200 font-semibold text-xs flex items-center justify-center gap-2 transition-colors"
@@ -939,6 +1092,28 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
 
   return (
     <div className="space-y-6">
+      {passwordUnlocked && !user && (
+        <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 flex items-start gap-3">
+          <AlertTriangle size={18} className="text-amber-500 shrink-0 mt-0.5" />
+          <div className="text-xs text-amber-800 dark:text-amber-200 leading-relaxed space-y-1">
+            <p className="font-bold">Session mot de passe active — écriture Firestore limitée</p>
+            <p>
+              Vous avez déverrouillé l’espace admin avec le mot de passe. Pour activer des clients,
+              faire tourner le serveur ou modifier les quotas, connectez-vous aussi avec un compte Google admin.
+            </p>
+            <button
+              type="button"
+              onClick={handleGoogleSignIn}
+              disabled={signingIn}
+              className="mt-1 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold"
+            >
+              <LogIn size={13} />
+              {signingIn ? 'Connexion…' : 'Connecter Google admin'}
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* KPI Row */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
         <div className="rounded-2xl bg-white dark:bg-[#15101A] border border-pink-200/70 dark:border-pink-900/30 p-4 flex items-center justify-between">
@@ -1037,12 +1212,15 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => signOut(auth)}
-                title={`Déconnecter ${user.email}`}
+                onClick={async () => {
+                  handlePasswordLogout();
+                  if (user) await signOut(auth);
+                }}
+                title={user ? `Déconnecter ${user.email}` : 'Fermer la session admin'}
                 className="min-h-[34px] px-2.5 rounded-lg bg-slate-100 dark:bg-[#1E1626] hover:bg-slate-200 dark:hover:bg-[#2A1F36] text-slate-600 dark:text-slate-300 text-[11px] font-semibold flex items-center gap-1.5"
               >
                 <LogOut size={13} />
-                <span>Admin</span>
+                <span>{passwordUnlocked && !user ? 'Quitter' : 'Admin'}</span>
               </button>
             </div>
 
@@ -1411,6 +1589,21 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
                   : `Valider le nouveau serveur & Notifier (${stats.activeCount} actif(s))`}
               </span>
             </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                copyText('token-active-server', buildActiveServerToken(), 'Token serveur actif')
+              }
+              className="w-full min-h-[40px] rounded-xl bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/30 text-indigo-600 dark:text-indigo-400 font-semibold text-xs flex items-center justify-center gap-2 transition-colors"
+              title="Token shifu://config/... pour activer un client (ou plusieurs) via import dans l'APK"
+            >
+              {copiedKey === 'token-active-server' ? <Check size={14} /> : <Key size={14} />}
+              <span>Copier le token d’activation (SSH-Payload)</span>
+            </button>
+            <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-relaxed">
+              Ce token peut être importé dans l’APK (menu ⋮ → Importer le token admin) pour activer un utilisateur sans passer par l’ID, ou partagé pour une activation manuelle.
+            </p>
           </form>
         </div>
 
@@ -1683,6 +1876,26 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
                             title="Copier l'URI SSH"
                           >
                             {copiedKey === `uri-${client.clientId}` ? <Check size={12} /> : <Copy size={12} />}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              copyText(
+                                `token-${client.clientId}`,
+                                buildClientImportToken(client),
+                                'Token importable'
+                              )
+                            }
+                            className="px-2.5 py-1.5 rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 text-[11px] font-semibold flex items-center gap-1"
+                            title="Générer un token shifu://config/... à coller dans l'APK (Importer le token admin)"
+                          >
+                            {copiedKey === `token-${client.clientId}` ? (
+                              <Check size={12} />
+                            ) : (
+                              <Key size={12} />
+                            )}
+                            <span>Token</span>
                           </button>
                         </div>
 
