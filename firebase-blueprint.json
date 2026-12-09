@@ -187,6 +187,28 @@
           "minLength": 0,
           "maxLength": 300
         },
+        "protocol": {
+          "type": "string",
+          "enum": ["SSH-PAYLOAD", "SLOWDNS"]
+        },
+        "slowDnsNameserver": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 255
+        },
+        "slowDnsPubkey": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "slowDnsResolver": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64
+        },
+        "slowDnsSshPort": {
+          "type": "number"
+        },
         "ownerUid": {
           "type": "string",
           "minLength": 1,

@@ -5,6 +5,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  limit,
   onSnapshot,
   orderBy,
   query,
@@ -61,7 +62,7 @@ import {
   formatDarkTunnelString,
   isValidAppId,
   parseDarkTunnelLine,
-} from '../utiles/ssh';
+} from '../utils/ssh';
 
 export type VpnProtocol = 'SSH-PAYLOAD' | 'SLOWDNS';
 
@@ -105,10 +106,9 @@ interface VpsAdminPanelProps {
 }
 
 const ADMIN_EMAILS = [
-  // Remplacez par votre vrai email Google admin
-  'admin@shifu.vpn',
-  'djiogojunior3@gmail.com',
+  'joeltomdark@gmail.com',
   'djiogofoyet@gmail.com',
+  'djiogojunior3@gmail.com',
 ];
 
 /** Mot de passe d'accès sécurisé à l'espace admin (panel) */
@@ -244,7 +244,7 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
       }
 
       setCheckingAdmin(true);
-      if (user.emailVerified && user.email && ADMIN_EMAILS.includes(user.email)) {
+      if (user.emailVerified && user.email && ADMIN_EMAILS.includes(user.email.toLowerCase())) {
         if (active) {
           setIsAdminVerified(true);
           setCheckingAdmin(false);
@@ -326,7 +326,7 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
       }
     );
 
-    const clientsQuery = query(collection(db, 'vpn_clients'), orderBy('updatedAt', 'desc'));
+    const clientsQuery = query(collection(db, 'vpn_clients'), orderBy('updatedAt', 'desc'), limit(200));
     const unsubClients = onSnapshot(
       clientsQuery,
       (snapshot) => {
@@ -529,7 +529,7 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
     const quotaNum = isUnlimitedInput ? 0 : parseFloat(quotaGbInput.replace(',', '.'));
 
     if (!isValidAppId(cleanId)) {
-      setFormError("L'ID de l'APK doit respecter le format XB-XXXX-XXXX (ou OR-XXXX-XXXX).");
+      setFormError("L'ID de l'APK doit respecter le format SHIFU-XXXX-XXXX (ou XB-XXXX-XXXX / SHIFU_VPN-XXXX-XXXX-XXXX).");
       return;
     }
     if (cleanName.length < 2) {
@@ -1021,12 +1021,27 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
           <Server size={26} />
         </div>
         <div className="space-y-2">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-pink-500/10 border border-pink-500/25 text-[11px] font-bold text-pink-600 dark:text-pink-400">
+            <ShieldCheck size={13} />
+            Espace Administrateur Autorisé
+          </span>
           <h2 className="text-xl font-extrabold text-slate-900 dark:text-white tracking-tight">
-            Panel de Contrôle • SHIFU VPN Pro
+            Panel d’Activation • SHIFU VPN Pro
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed max-w-sm mx-auto">
-            Connectez-vous pour activer vos utilisateurs par <strong className="text-pink-500">ID APK</strong> avec configuration verrouillée automatique et gérer le remplacement des serveurs chaque 4 jours.
+            Activez vos utilisateurs en un clic par <strong className="text-pink-500">ID APK</strong> avec configuration verrouillée automatique et rotation serveur.
           </p>
+        </div>
+
+        <div className="rounded-2xl bg-emerald-500/10 border border-emerald-500/30 p-3.5 text-left space-y-1.5 text-xs">
+          <div className="font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
+            <ShieldCheck size={14} />
+            Comptes Gmail autorisés à accéder au Panel :
+          </div>
+          <div className="font-mono text-[11px] text-slate-700 dark:text-slate-200 space-y-0.5 pl-5">
+            <div>• joeltomdark@gmail.com</div>
+            <div>• djiogofoyet@gmail.com</div>
+          </div>
         </div>
 
         <div className="rounded-2xl bg-pink-50/70 dark:bg-[#0D0A11] border border-pink-200/70 dark:border-pink-900/40 p-4 text-left space-y-2 text-xs text-slate-600 dark:text-slate-300">
@@ -1034,9 +1049,9 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
             <Lock size={14} className="text-pink-500" />
             Fonctionnement Zéro-Config :
           </div>
-          <p>1. L’utilisateur installe l’APK et voit uniquement son ID (<code className="font-mono text-pink-500">XB-XXXX-XXXX</code>) et le bouton <strong>START</strong>.</p>
-          <p>2. Vous saisissez son ID dans ce Panel : il reçoit instantanément sa configuration verrouillée.</p>
-          <p>3. Chaque 4 jours, remplacez le serveur SSH + Payload : tous les utilisateurs basculent en temps réel avec notification.</p>
+          <p>1. L’utilisateur ouvre l’application et copie son ID (<code className="font-mono text-pink-500">SHIFU-XXXX-XXXX</code>).</p>
+          <p>2. Vous saisissez son ID dans ce Panel : son compte reçoit instantanément la configuration verrouillée.</p>
+          <p>3. Chaque 4 jours, remplacez le serveur SSH + Payload : tous les utilisateurs basculent en temps réel.</p>
         </div>
 
         {signInError && (
@@ -1053,7 +1068,7 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
             className="w-full min-h-[46px] rounded-xl bg-gradient-to-r from-pink-500 to-rose-600 hover:from-pink-600 hover:to-rose-700 disabled:opacity-60 text-white font-bold text-sm flex items-center justify-center gap-2 transition-all shadow-lg shadow-pink-500/25"
           >
             <LogIn size={17} />
-            <span>{signingIn ? 'Connexion en cours...' : 'Se connecter avec Google'}</span>
+            <span>{signingIn ? 'Connexion en cours...' : 'Se connecter avec Gmail'}</span>
           </button>
 
           {/* Accès sécurisé par mot de passe RTOMEQUEST */}
@@ -1148,6 +1163,63 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
 
   return (
     <div className="space-y-6">
+      {/* Pro Admin Header Bar */}
+      <div className="rounded-2xl bg-white dark:bg-[#15101A] border border-pink-200/70 dark:border-pink-900/35 px-5 py-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-pink-500 to-rose-600 text-white flex items-center justify-center shrink-0 shadow-md shadow-pink-500/20">
+            <ShieldCheck size={20} />
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="text-base font-extrabold text-slate-900 dark:text-white tracking-tight">
+                Panel d’Activation SHIFU VPN
+              </h1>
+              <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[10px] font-bold uppercase tracking-wider">
+                En ligne
+              </span>
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+              Session : <span className="font-mono font-semibold text-pink-600 dark:text-pink-400">{user?.email || 'Mode mot de passe'}</span>
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              const panelUrl = `${window.location.origin}/#panel`;
+              copyText('panel-url', panelUrl, 'Lien direct du Panel');
+            }}
+            className="min-h-[36px] px-3 rounded-xl bg-pink-50 dark:bg-[#1E1626] border border-pink-200/80 dark:border-pink-900/40 text-pink-600 dark:text-pink-400 hover:border-pink-500 text-xs font-semibold flex items-center gap-1.5 transition-colors"
+          >
+            {copiedKey === 'panel-url' ? <Check size={14} className="text-emerald-500" /> : <Copy size={14} />}
+            <span>Copier lien Panel</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onJumpToClientSimulator}
+            className="min-h-[36px] px-3 rounded-xl bg-slate-100 dark:bg-[#1E1626] hover:bg-slate-200 dark:hover:bg-[#2A1F36] text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition-colors"
+          >
+            <Smartphone size={14} className="text-pink-500" />
+            <span>Client VPN</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={async () => {
+              handlePasswordLogout();
+              if (user) await signOut(auth);
+            }}
+            className="min-h-[36px] px-3 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-semibold flex items-center gap-1.5 transition-colors"
+          >
+            <LogOut size={14} />
+            <span>Déconnexion</span>
+          </button>
+        </div>
+      </div>
+
       {passwordUnlocked && !user && (
         <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 flex items-start gap-3">
           <AlertTriangle size={18} className="text-amber-500 shrink-0 mt-0.5" />
@@ -1155,7 +1227,7 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
             <p className="font-bold">Session mot de passe active — écriture Firestore limitée</p>
             <p>
               Vous avez déverrouillé l’espace admin avec le mot de passe. Pour activer des clients,
-              faire tourner le serveur ou modifier les quotas, connectez-vous aussi avec un compte Google admin.
+              faire tourner le serveur ou modifier les quotas, connectez-vous avec un compte Gmail autorisé (<span className="font-mono">joeltomdark@gmail.com</span> ou <span className="font-mono">djiogofoyet@gmail.com</span>).
             </p>
             <button
               type="button"
@@ -1164,7 +1236,7 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
               className="mt-1 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold"
             >
               <LogIn size={13} />
-              {signingIn ? 'Connexion…' : 'Connecter Google admin'}
+              {signingIn ? 'Connexion…' : 'Connecter Gmail admin'}
             </button>
           </div>
         </div>
@@ -1320,7 +1392,7 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
                 required
                 value={clientIdInput}
                 onChange={(e) => setClientIdInput(e.target.value.toUpperCase())}
-                placeholder="Ex: XB-7K9P-3M2X"
+                placeholder="Ex: SHIFU-7K9P-3M2X"
                 className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-[#0D0A11] border border-pink-300/70 dark:border-pink-800/50 text-sm font-mono font-extrabold text-pink-600 dark:text-pink-400 placeholder:text-slate-400 placeholder:font-normal focus:border-pink-500 focus:outline-none"
               />
             </div>
@@ -1375,7 +1447,7 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
                   Datos (Volume Data)
                 </label>
                 <div className="flex items-center gap-1">
-                  {[5, 10, 15, 30].map((d) => (
+                  {[3, 5, 7, 15, 30].map((d) => (
                     <button
                       key={d}
                       type="button"
@@ -1771,7 +1843,7 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Rechercher par ID (XB-...), nom, serveur ou user..."
+                  placeholder="Rechercher par ID (SHIFU-..., XB-...), nom, serveur ou user..."
                   className="w-full min-h-[40px] pl-9 pr-3 py-2 rounded-xl bg-slate-50 dark:bg-[#0D0A11] border border-slate-200 dark:border-pink-900/40 text-xs text-slate-900 dark:text-white focus:border-pink-500 focus:outline-none"
                 />
               </div>
@@ -1814,7 +1886,7 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
                   Aucun utilisateur trouvé
                 </p>
                 <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
-                  Entrez un ID <code className="font-mono text-pink-500">XB-XXXX-XXXX</code> à gauche et cliquez sur <strong>Activer le compte</strong> pour pousser la configuration verrouillée vers son APK.
+                  Entrez un ID <code className="font-mono text-pink-500">SHIFU-XXXX-XXXX</code> à gauche et cliquez sur <strong>Activer le compte</strong> pour pousser la configuration verrouillée vers son APK.
                 </p>
               </div>
             ) : (

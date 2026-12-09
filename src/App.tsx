@@ -326,8 +326,33 @@ export default function App() {
     localStorage.setItem('shifu_theme_dark', String(isDark));
   }, [isDark]);
 
-  // Active Navigation Tab
-  const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
+  // Active Navigation Tab (supports #panel / /panel / ?panel=1 direct link)
+  const isInitialPanelRoute =
+    typeof window !== 'undefined' &&
+    (window.location.hash === '#panel' ||
+      window.location.pathname === '/panel' ||
+      new URLSearchParams(window.location.search).get('panel') === '1');
+
+  const [activeTab, setActiveTab] = useState<NavTab>(isInitialPanelRoute ? 'panel' : 'dashboard');
+
+  useEffect(() => {
+    const onHashChange = () => {
+      if (window.location.hash === '#panel' || window.location.pathname === '/panel') {
+        setActiveTab('panel');
+      }
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (activeTab === 'panel' && window.location.hash !== '#panel') {
+      window.history.replaceState(null, '', '#panel');
+    } else if (activeTab !== 'panel' && window.location.hash === '#panel') {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
+  }, [activeTab]);
 
   // Firebase Auth State (for Admin VPS Panel)
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
@@ -410,6 +435,7 @@ export default function App() {
   const [isPinging, setIsPinging] = useState(false);
   const [sessionSeconds, setSessionSeconds] = useState<number>(0);
   const [showAboutModal, setShowAboutModal] = useState<boolean>(false);
+  const [showWelcomeModal, setShowWelcomeModal] = useState<boolean>(() => !isInitialPanelRoute);
 
   // Telemetry & Data Consumption Tracking
   const [uploadSpeed, setUploadSpeed] = useState<number>(0);
@@ -457,10 +483,9 @@ export default function App() {
   });
   const [copiedId, setCopiedId] = useState(false);
 
-  // Logs (never expose raw server host/user/pass/payload)
+  // Logs (concise & clean — never expose raw server host/user/pass/payload)
   const [logs, setLogs] = useState<string[]>([
-    `[${new Date().toLocaleTimeString()}] SHIFU VPN v${APP_VERSION} initialisé`,
-    `[${new Date().toLocaleTimeString()}] Client prêt — Activation & serveur gérés par le Panel Admin`,
+    `[${new Date().toLocaleTimeString()}] SHIFU VPN v${APP_VERSION} prêt`,
   ]);
   const [logFilter, setLogFilter] = useState<'all' | 'alerts' | 'tunnel'>('all');
 
@@ -794,8 +819,8 @@ export default function App() {
             setIsConnected(true);
             setStatusText('Protégé');
             playChime('success');
-            addLog(`Tunnel reconnecté sur Serveur #${remoteServerRev} (${remoteRemark}) ✓`);
-            showToast(`Connecté automatiquement au nouveau serveur #${remoteServerRev} !`);
+            addLog('Connected success');
+            showToast(`Connecté au serveur #${remoteServerRev} !`);
           }, 850);
         }
       } else if (remoteRev !== lastRev) {
@@ -948,13 +973,8 @@ export default function App() {
 
       if (measuredMs !== null) {
         setPingLatency(measuredMs);
-        const { down, up } = latestSpeedRef.current;
-        addLog(
-          `Ping ${measuredMs}ms  •  ↓ ${down.toFixed(1)} KB/s  ↑ ${up.toFixed(1)} KB/s`
-        );
       } else {
         setPingLatency(null);
-        addLog('Ping timeout (connexion faible)  •  Réseau instable');
       }
     };
 
@@ -1055,17 +1075,13 @@ export default function App() {
 
     if (connectionModeRef.current === 'slowdns') {
       const ns = slowDnsNs.trim();
-      const resolver = slowDnsResolver.trim() || '1.1.1.1';
-      const sshPortNum = parseInt(slowDnsSshPort.trim() || '22', 10);
-      addLog(
-        `[SlowDNS] Tentative #${attemptNum} : dnstt-client (NS=${ns}, Resolver=${resolver}) → 127.0.0.1:2222...`
-      );
-      addLog(`[SlowDNS] Connexion SSH sur tunnel local (Port cible: ${sshPortNum})...`);
+      if (attemptNum === 1) {
+        addLog(`Connexion SlowDNS (${ns})...`);
+      }
 
       connectAttemptTimerRef.current = setTimeout(() => {
         if (!autoReconnectRef.current) return;
         if (!navigator.onLine) {
-          addLog(`[SlowDNS] Échec tentative #${attemptNum} (réseau indisponible) — nouvelle tentative auto dans 1.5s...`);
           reconnectTimerRef.current = setTimeout(() => attemptConnectFnRef.current(attemptNum + 1), 1500);
           return;
         }
@@ -1074,7 +1090,7 @@ export default function App() {
         setStatusText('Protégé');
         setReconnectAttempts(0);
         playChime('success');
-        addLog(`[SlowDNS] Tunnel établi • Authentification SSH réussie (${ns})`);
+        addLog('Connected success');
         showToast(`SHIFU VPN SlowDNS connecté (${ns}).`);
         runPingTest();
       }, 950);
@@ -1082,18 +1098,17 @@ export default function App() {
     }
 
     if (panelSyncStatus === 'suspended' || !config || panelSyncStatus === 'waiting' || isExpired) {
-      addLog(`Tentative #${attemptNum} interrompue : compte inactif, expiré ou suspendu.`);
-      stopTunnelManually('Auto-reconnexion arrêtée : accès inactif ou expiré.');
+      stopTunnelManually('Accès inactif ou expiré.');
       return;
     }
 
-    addLog(`Tentative #${attemptNum} -> Serveur Privé Verrouillé (#${serverRevision})...`);
-    addLog(`Injection Payload chiffré (UDPGW:${config.udpgwPort})...`);
+    if (attemptNum === 1) {
+      addLog(`Connexion au serveur ${config.remark}...`);
+    }
 
     connectAttemptTimerRef.current = setTimeout(() => {
       if (!autoReconnectRef.current) return;
       if (!navigator.onLine) {
-        addLog(`Échec tentative #${attemptNum} — recherche du tunnel en cours (relance auto dans 1.5s)...`);
         reconnectTimerRef.current = setTimeout(() => attemptConnectFnRef.current(attemptNum + 1), 1500);
         return;
       }
@@ -1102,11 +1117,7 @@ export default function App() {
       setStatusText('Protégé');
       setReconnectAttempts(0);
       playChime('success');
-      addLog(
-        `Tunnel SSH - Payload établi • ${config.remark} • Datos: ${
-          isUnlimitedQuota ? 'Ilimitado' : `${totalQuotaGb} Go`
-        }`
-      );
+      addLog('Connected success');
       showToast(`SHIFU VPN connecté (${config.remark}).`);
       runPingTest();
     }, 850);
@@ -1161,20 +1172,19 @@ export default function App() {
 
       autoReconnectRef.current = true;
       setAutoReconnect(true);
-      addLog('Recherche persistante du tunnel SlowDNS activée (mode Dark Tunnel)...');
       attemptTunnelConnect(1);
       return;
     }
 
     if (panelSyncStatus === 'suspended') {
       showToast('Votre accès SSH est suspendu par l’administrateur.');
-      addLog('Connexion refusée : accès suspendu par le Panel Admin');
+      addLog('Connexion refusée : accès suspendu');
       return;
     }
 
     if (!config || panelSyncStatus === 'waiting') {
       showToast(`Compte en attente d’activation. Envoyez votre ID (${installationId}) à l’administrateur.`);
-      addLog(`Connexion en attente : ID ${installationId} non activé dans le Panel Admin`);
+      addLog(`En attente d’activation : ${installationId}`);
       return;
     }
 
@@ -1186,7 +1196,6 @@ export default function App() {
 
     autoReconnectRef.current = true;
     setAutoReconnect(true);
-    addLog('Recherche persistante du tunnel activée (auto-reconnexion continue)...');
     attemptTunnelConnect(1);
   };
 
@@ -1265,11 +1274,11 @@ export default function App() {
     }
     return logs.filter(
       (l) =>
+        l.includes('Connected success') ||
         l.includes('Tunnel') ||
-        l.includes('Injection') ||
+        l.includes('Connexion') ||
         l.includes('SSH') ||
         l.includes('SlowDNS') ||
-        l.includes('dnstt') ||
         l.includes('Serveur') ||
         l.includes('Latence') ||
         /Ping\s+\d+\s*ms/i.test(l) ||
@@ -1309,12 +1318,12 @@ export default function App() {
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               onClick={() => setShowAboutModal(true)}
-              aria-label="À propos de SHIFU VPN"
+              aria-label="À propos de l'application"
               title="À propos de SHIFU VPN"
-              className="flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-pink-50 dark:bg-[#1E1626] border border-pink-200/80 dark:border-pink-900/40 text-pink-600 dark:text-pink-400 hover:border-pink-500 transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-500"
+              className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-pink-50 dark:bg-[#1E1626] border border-pink-200/80 dark:border-pink-900/40 text-pink-600 dark:text-pink-400 hover:border-pink-500 transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-500 shadow-sm"
             >
               <Info size={16} />
-              <span className="hidden sm:inline text-xs font-bold">À propos</span>
+              <span className="text-xs font-bold">À propos</span>
             </button>
 
             <button
@@ -1805,6 +1814,15 @@ export default function App() {
                 <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
                   Envoyez uniquement cet ID à l’administrateur. Dès qu’il active votre compte dans le Panel, votre configuration verrouillée est envoyée automatiquement ici — il suffit d’appuyer sur <strong>START</strong>.
                 </p>
+
+                <button
+                  type="button"
+                  onClick={() => setShowWelcomeModal(true)}
+                  className="text-[11px] font-semibold text-pink-600 dark:text-pink-400 hover:underline inline-flex items-center gap-1"
+                >
+                  <Info size={12} />
+                  <span>Voir le guide de bienvenue & d’activation</span>
+                </button>
               </section>
 
               {/* SUBSCRIPTION & DATA CARD */}
@@ -2383,12 +2401,13 @@ export default function App() {
                   ) {
                     colorClass = 'text-rose-400 font-semibold';
                   } else if (
+                    log.includes('Connected success') ||
                     log.includes('établi') ||
                     log.includes('activé') ||
                     log.includes('reconnecté') ||
                     log.includes('réussie')
                   ) {
-                    colorClass = 'text-emerald-400';
+                    colorClass = 'text-emerald-400 font-semibold';
                   }
                   return (
                     <div key={i} className={`leading-relaxed ${colorClass}`}>
@@ -2498,7 +2517,7 @@ export default function App() {
       {/* FOOTER                                                           */}
       {/* ================================================================ */}
       <footer className="max-w-6xl w-full mx-auto px-4 sm:px-6 pt-4 pb-6 text-center text-xs text-slate-400 dark:text-slate-500">
-        SHIFU VPN v{APP_VERSION} • Auto-Config Verrouillée • Powered by @SHIFU VPN
+        SHIFU VPN v{APP_VERSION} • POWERED : Joël tom • DEV : 654156650
       </footer>
 
       {/* ================================================================ */}
@@ -2552,7 +2571,7 @@ export default function App() {
                   <span>À propos</span>
                 </div>
                 <p className="text-slate-500 dark:text-slate-400">
-                  SHIFU VPN v{APP_VERSION} • Client VPN auto-configuré avec remplacement serveur temps réel. Propulsé par @SHIFU VPN.
+                  SHIFU VPN v{APP_VERSION} • Client VPN professionnel haute sécurité. POWERED : Joël tom • DEV : 654156650.
                 </p>
               </div>
             </div>
@@ -2719,19 +2738,116 @@ export default function App() {
         </div>
       )}
 
+      {/* Welcome & Activation Guide Modal (on app open) */}
+      {showWelcomeModal && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+          <div className="w-full max-w-md rounded-3xl bg-white dark:bg-[#15101A] border border-pink-500/40 p-6 shadow-2xl space-y-5 my-auto">
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-pink-100 dark:border-pink-950/60">
+              <div className="flex items-center gap-3">
+                <ShifuShield size={38} isConnected={isConnected} isGlowing={!isConnected} />
+                <div>
+                  <span className="inline-block text-[10px] font-bold uppercase tracking-widest text-pink-500">
+                    Bienvenue sur
+                  </span>
+                  <h3 className="text-lg font-extrabold text-slate-900 dark:text-white leading-tight">
+                    SHIFU VPN Pro
+                  </h3>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowWelcomeModal(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                aria-label="Fermer le message de bienvenue"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              <p>
+                Merci d’utiliser <strong>SHIFU VPN</strong>, votre client de connexion sécurisée haute performance (SSH-Payload &amp; SlowDNS).
+              </p>
+
+              <div className="rounded-2xl bg-pink-50/70 dark:bg-[#0D0A11] border border-pink-200/80 dark:border-pink-900/40 p-4 space-y-2.5">
+                <div className="text-[11px] font-extrabold uppercase tracking-wider text-pink-600 dark:text-pink-400">
+                  Comment activer votre accès VPN
+                </div>
+                <div className="space-y-2">
+                  <div className="flex items-start gap-2">
+                    <span className="w-5 h-5 rounded-full bg-pink-500 text-white text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5">
+                      1
+                    </span>
+                    <p>
+                      Copiez votre <strong>ID Appareil</strong> unique :{' '}
+                      <code className="font-mono font-bold text-pink-600 dark:text-pink-400">{installationId}</code>
+                    </p>
+                  </div>
+                  <div className="flex items-start gap-2">
+                    <span className="w-5 h-5 rounded-full bg-pink-500 text-white text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5">
+                      2
+                    </span>
+                    <p>
+                      Transmettez cet ID à l’administrateur pour qu’il active votre licence dans le <strong>Panel d’Activation</strong> (durée et quota personnalisés).
+                    </p>
+                  </div>
+                  <div className="flex items-start gap-2">
+                    <span className="w-5 h-5 rounded-full bg-emerald-500 text-white text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5">
+                      3
+                    </span>
+                    <p>
+                      Dès que votre compte est activé, votre configuration sécurisée se synchronise automatiquement. Appuyez simplement sur <strong>START</strong>.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="rounded-2xl bg-slate-50 dark:bg-[#0D0A11] border border-slate-200/80 dark:border-pink-900/35 px-4 py-3 flex items-center justify-between text-xs">
+                <div>
+                  <div className="font-extrabold text-slate-900 dark:text-white tracking-wide">
+                    POWERED : Joël tom
+                  </div>
+                  <div className="font-mono text-[11px] text-pink-600 dark:text-pink-400 font-bold mt-0.5">
+                    DEV : 654156650
+                  </div>
+                </div>
+                <ShieldCheck size={22} className="text-pink-500 shrink-0" />
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={copyAppId}
+                className="flex-1 min-h-[42px] rounded-xl bg-pink-50 dark:bg-[#1E1626] border border-pink-200 dark:border-pink-900/40 text-pink-600 dark:text-pink-400 text-xs font-bold flex items-center justify-center gap-1.5"
+              >
+                {copiedId ? <Check size={14} className="text-emerald-500" /> : <Copy size={14} />}
+                <span>Copier mon ID</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowWelcomeModal(false)}
+                className="flex-1 min-h-[42px] rounded-xl bg-gradient-to-r from-pink-500 to-rose-600 text-white text-xs font-bold shadow-lg shadow-pink-500/20"
+              >
+                Commencer
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* À propos de SHIFU VPN Modal */}
       {showAboutModal && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="w-full max-w-md rounded-3xl bg-white dark:bg-[#15101A] border border-pink-500/40 p-6 shadow-2xl space-y-5">
             <div className="flex items-center justify-between pb-3 border-b border-pink-100 dark:border-pink-950/60">
               <div className="flex items-center gap-3">
-                <ShifuShield size={34} isConnected={isConnected} isGlowing={!isConnected} />
+                <ShifuShield size={36} isConnected={isConnected} isGlowing={!isConnected} />
                 <div>
                   <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
                     À propos de SHIFU VPN
                   </h3>
                   <p className="text-[11px] font-mono text-pink-500 font-semibold">
-                    Version v{APP_VERSION} • Tunnel SSH & SlowDNS
+                    Version v{APP_VERSION} • Solution Tunnel Sécurisée
                   </p>
                 </div>
               </div>
@@ -2746,71 +2862,44 @@ export default function App() {
 
             <div className="space-y-3 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
               <p>
-                <strong>SHIFU VPN</strong> est une solution VPN professionnelle haute performance conçue pour garantir une connexion chiffrée, stable et continue via tunnel <strong>SSH-Payload</strong>, <strong>V2Ray/Xray</strong> et <strong>SlowDNS (dnstt)</strong>.
+                <strong>SHIFU VPN</strong> est une application VPN professionnelle de nouvelle génération conçue pour offrir une navigation chiffrée, rapide et fiable sur les réseaux mobiles et Wi-Fi.
               </p>
               <p>
-                Dotée d’un moteur de reconnexion automatique intelligente, d’une surveillance en temps réel de la latence (Ping) et du débit, ainsi que d’un partage Hotspot sécurisé sans root, l’application assure une navigation fluide et protégée sur tous les réseaux mobiles et Wi-Fi.
+                Grâce à son architecture à configuration centralisée et verrouillée (<strong>SSH-Payload</strong> &amp; <strong>SlowDNS</strong>), à la gestion automatisée des accès par identifiant unique et au suivi en temps réel de la connexion, SHIFU VPN garantit une expérience fluide, stable et sécurisée à chaque session.
               </p>
             </div>
 
             <div className="rounded-2xl bg-pink-50/70 dark:bg-[#0D0A11] border border-pink-200/80 dark:border-pink-900/40 p-4 space-y-3">
               <div className="text-[11px] font-extrabold uppercase tracking-wider text-pink-600 dark:text-pink-400">
-                Développeur & Support Technique
+                Signature &amp; Développement
               </div>
 
               <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-500 dark:text-slate-400">Nom DEV</span>
-                <span className="font-bold text-slate-900 dark:text-white">SHIFU VPN237🇨🇲</span>
+                <span className="text-slate-500 dark:text-slate-400">POWERED</span>
+                <span className="font-extrabold text-slate-900 dark:text-white">Joël tom</span>
               </div>
 
               <div className="flex items-center justify-between text-xs">
                 <span className="text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
                   <Phone size={13} className="text-emerald-500" />
-                  Numéro
+                  DEV
                 </span>
                 <div className="flex items-center gap-2">
                   <a
-                    href="https://wa.me/237687960259"
+                    href="https://wa.me/237654156650"
                     target="_blank"
                     rel="noreferrer"
                     className="font-mono font-bold text-emerald-500 hover:underline"
                   >
-                    687960259
+                    654156650
                   </a>
                   <button
                     onClick={() => {
-                      navigator.clipboard.writeText('687960259').catch(() => {});
-                      showToast('Numéro copié : 687960259');
+                      navigator.clipboard.writeText('654156650').catch(() => {});
+                      showToast('Numéro DEV copié : 654156650');
                     }}
                     className="p-1 rounded-md text-slate-400 hover:text-pink-500"
-                    title="Copier le numéro"
-                  >
-                    <Copy size={13} />
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-                  <Send size={13} className="text-sky-400" />
-                  Telegram
-                </span>
-                <div className="flex items-center gap-2">
-                  <a
-                    href="https://t.me/metajeady"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="font-mono font-bold text-sky-400 hover:underline"
-                  >
-                    t.me/metajeady
-                  </a>
-                  <button
-                    onClick={() => {
-                      navigator.clipboard.writeText('t.me/metajeady').catch(() => {});
-                      showToast('Lien Telegram copié : t.me/metajeady');
-                    }}
-                    className="p-1 rounded-md text-slate-400 hover:text-pink-500"
-                    title="Copier Telegram"
+                    title="Copier le numéro DEV"
                   >
                     <Copy size={13} />
                   </button>
