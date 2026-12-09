@@ -64,7 +64,7 @@ import {
   SshPayloadConfig,
 } from './utils/ssh';
 
-export const APP_VERSION = '3.0.0';
+export const APP_VERSION = '1.0.0';
 
 // Custom Pro Rose Shield Emblem for SHIFU VPN
 export const ShifuShield: React.FC<{
@@ -459,7 +459,7 @@ export default function App() {
 
   // Logs (never expose raw server host/user/pass/payload)
   const [logs, setLogs] = useState<string[]>([
-    `[${new Date().toLocaleTimeString()}] SHIFU VPN Pro v${APP_VERSION} initialisé`,
+    `[${new Date().toLocaleTimeString()}] SHIFU VPN v${APP_VERSION} initialisé`,
     `[${new Date().toLocaleTimeString()}] Client prêt — Activation & serveur gérés par le Panel Admin`,
   ]);
   const [logFilter, setLogFilter] = useState<'all' | 'alerts' | 'tunnel'>('all');
@@ -469,7 +469,7 @@ export default function App() {
   const [snackMessage, setSnackMessage] = useState<string | null>(null);
 
   // Broadcast Simulator State
-  const [adminSimTitle, setAdminSimTitle] = useState('SHIFU VPN Pro • Maintenance SSH');
+  const [adminSimTitle, setAdminSimTitle] = useState('SHIFU VPN • Maintenance SSH');
   const [adminSimMessage, setAdminSimMessage] = useState(
     'Mise à jour automatique du serveur SSH. Reconnexion instantanée garantie.'
   );
@@ -2498,7 +2498,7 @@ export default function App() {
       {/* FOOTER                                                           */}
       {/* ================================================================ */}
       <footer className="max-w-6xl w-full mx-auto px-4 sm:px-6 pt-4 pb-6 text-center text-xs text-slate-400 dark:text-slate-500">
-        SHIFU VPN Pro v{APP_VERSION} • Auto-Config Verrouillée • Powered by @SHIFU VPN
+        SHIFU VPN v{APP_VERSION} • Auto-Config Verrouillée • Powered by @SHIFU VPN
       </footer>
 
       {/* ================================================================ */}
@@ -2511,7 +2511,7 @@ export default function App() {
           <div className="w-full max-w-md rounded-3xl bg-white dark:bg-[#15101A] border border-pink-200 dark:border-pink-900/50 p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-pink-100 dark:border-pink-950/60">
               <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                Paramètres SHIFU VPN Pro
+                Paramètres SHIFU VPN
               </h3>
               <button
                 onClick={() => setShowSettings(false)}
@@ -2731,7 +2731,7 @@ export default function App() {
                     À propos de SHIFU VPN
                   </h3>
                   <p className="text-[11px] font-mono text-pink-500 font-semibold">
-                    Version Pro v{APP_VERSION} • Tunnel SSH & SlowDNS
+                    Version v{APP_VERSION} • Tunnel SSH & SlowDNS
                   </p>
                 </div>
               </div>
@@ -2746,7 +2746,7 @@ export default function App() {
 
             <div className="space-y-3 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
               <p>
-                <strong>SHIFU VPN Pro</strong> est une solution VPN professionnelle haute performance conçue pour garantir une connexion chiffrée, stable et continue via tunnel <strong>SSH-Payload</strong>, <strong>V2Ray/Xray</strong> et <strong>SlowDNS (dnstt)</strong>.
+                <strong>SHIFU VPN</strong> est une solution VPN professionnelle haute performance conçue pour garantir une connexion chiffrée, stable et continue via tunnel <strong>SSH-Payload</strong>, <strong>V2Ray/Xray</strong> et <strong>SlowDNS (dnstt)</strong>.
               </p>
               <p>
                 Dotée d’un moteur de reconnexion automatique intelligente, d’une surveillance en temps réel de la latence (Ping) et du débit, ainsi que d’un partage Hotspot sécurisé sans root, l’application assure une navigation fluide et protégée sur tous les réseaux mobiles et Wi-Fi.
