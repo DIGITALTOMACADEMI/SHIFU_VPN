@@ -1,0 +1,6 @@
+{
+  "name": "SHIFU VPN",
+  "description": "SHIFU VPN Pro - Client VPN SSH-Payload haute performance. Powered by @SHIFU_VPN2.",
+  "permissions": [],
+  "capabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
