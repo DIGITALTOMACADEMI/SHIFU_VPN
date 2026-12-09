@@ -5709,6 +5709,37 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 }
 
 // ========== PARAMÈTRES (SETTINGS) ==========
+
+/// Arc rotatif affiché pendant l'état "connexion en cours"
+class _ConnectingArcPainter extends CustomPainter {
+  final Color color;
+  _ConnectingArcPainter({required this.color});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3.5
+      ..strokeCap = StrokeCap.round
+      ..color = color.withOpacity(0.95);
+    const start = -1.2;
+    const sweep = 1.6;
+    canvas.drawArc(rect.deflate(3), start, sweep, false, paint);
+    final paint2 = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.0
+      ..strokeCap = StrokeCap.round
+      ..color = color.withOpacity(0.35);
+    canvas.drawArc(rect.deflate(3), start + 3.2, 1.1, false, paint2);
+  }
+
+  @override
+  bool shouldRepaint(covariant _ConnectingArcPainter oldDelegate) =>
+      oldDelegate.color != color;
+}
+
+
 class SettingsPage extends StatefulWidget {
   final FlutterV2ray v2ray;
   final String installationId;
