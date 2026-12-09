@@ -27,7 +27,7 @@ const Map<String, Map<String, String>> kLang = {
     "waiting": "EN ATTENTE D'ACTIVATION",
     "settings": "Paramètres",
     "import_token": "Importer le token admin",
-    "import_token_hint": "Collez le token fourni par l'administrateur (shifu://config/... ou ssh://...)",
+    "import_token_hint": "Collez le token fourni par l'administrateur (ex: SHIFU_VPN-P3LU-DSD6-GFEL)",
     "import": "Importer",
     "language": "Langue",
     "theme_color": "Couleur de l'application",
@@ -40,6 +40,31 @@ const Map<String, Map<String, String>> kLang = {
     "token_bad": "Token invalide",
     "french": "Français",
     "english": "English",
+    "start": "START",
+    "stop": "ARRÊTER",
+    "press_start": "APPUYEZ POUR DÉMARRER",
+    "vpn_active": "VPN ACTIF",
+    "my_id": "Mon ID",
+    "copy_id": "Copiez cet ID et envoyez-le pour activer votre accès",
+    "quota_unlimited": "QUOTAS : ILLIMITÉ",
+    "quota_label": "QUOTAS",
+    "send_id_activate": "Envoyez votre ID pour activer",
+    "refresh_account": "Actualiser mon compte",
+    "whatsapp_group": "Groupe WhatsApp",
+    "about_app": "À propos de SHIFU VPN",
+    "reset_app": "Réinitialiser l'application",
+    "check_update": "Vérifier les mises à jour",
+    "update_available": "Mise à jour disponible",
+    "no_update": "Vous avez la dernière version",
+    "update_now": "Mettre à jour",
+    "later": "Plus tard",
+    "about_body": "SHIFU VPN est une application qui permet de se connecter à Internet et de gérer votre connexion en toute simplicité.",
+    "dev_name": "Nom DEV : JOELTOM",
+    "logs_title": "Journaux & Débit Temps Réel",
+    "clear_logs": "EFFACER",
+    "hotspot_active": "Hotspot Actif",
+    "share_vpn": "Partager VPN",
+    "swipe_logs": "Balayez vers la gauche pour voir les logs en direct",
   },
   "en": {
     "app_name": "SHIFU VPN",
@@ -49,7 +74,7 @@ const Map<String, Map<String, String>> kLang = {
     "waiting": "WAITING FOR ACTIVATION",
     "settings": "Settings",
     "import_token": "Import admin token",
-    "import_token_hint": "Paste the token provided by the administrator (shifu://config/... or ssh://...)",
+    "import_token_hint": "Paste the token provided by the administrator (e.g. SHIFU_VPN-P3LU-DSD6-GFEL)",
     "import": "Import",
     "language": "Language",
     "theme_color": "App color",
@@ -62,6 +87,31 @@ const Map<String, Map<String, String>> kLang = {
     "token_bad": "Invalid token",
     "french": "Français",
     "english": "English",
+    "start": "START",
+    "stop": "STOP",
+    "press_start": "TAP TO START",
+    "vpn_active": "VPN ACTIVE",
+    "my_id": "My ID",
+    "copy_id": "Copy this ID and send it to activate your access",
+    "quota_unlimited": "QUOTA: UNLIMITED",
+    "quota_label": "QUOTA",
+    "send_id_activate": "Send your ID to activate",
+    "refresh_account": "Refresh my account",
+    "whatsapp_group": "WhatsApp Group",
+    "about_app": "About SHIFU VPN",
+    "reset_app": "Reset application",
+    "check_update": "Check for updates",
+    "update_available": "Update available",
+    "no_update": "You have the latest version",
+    "update_now": "Update now",
+    "later": "Later",
+    "about_body": "SHIFU VPN is an application that lets you connect to the Internet and manage your connection with complete simplicity.",
+    "dev_name": "DEV name: JOELTOM",
+    "logs_title": "Logs & Live Speed",
+    "clear_logs": "CLEAR",
+    "hotspot_active": "Hotspot Active",
+    "share_vpn": "Share VPN",
+    "swipe_logs": "Swipe left to see live logs",
   },
 };
 
@@ -286,13 +336,13 @@ class ShifuVpnApp extends StatelessWidget {
   }
 }
 
-/// Génère un ID unique d'installation (format XB-XXXX-XXXX)
+/// Génère un ID unique d'installation (format SHIFU-XXXX-XXXX)
 String _generateInstallationId() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   final rnd = Random.secure();
   final part1 = List.generate(4, (_) => chars[rnd.nextInt(chars.length)]).join();
   final part2 = List.generate(4, (_) => chars[rnd.nextInt(chars.length)]).join();
-  return 'XB-$part1-$part2';
+  return 'SHIFU-$part1-$part2';
 }
 
 // ========== BOUCLIER ROSE PRO (LOGO WIDGET) ==========
@@ -2239,10 +2289,27 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     await p.setString('themeId', themeId);
   }
 
-  /// Importe un token fourni par l'administrateur (shifu://, xbtunnel://, orange://, ssh://, JSON base64).
+  /// Importe un token fourni par l'administrateur.
+  /// Formats supportés :
+  /// - SHIFU_VPN-P3LU-DSD6-GFEL (token panel lié à l'ID)
+  /// - shifu://config/... | ssh://... | JSON
   Future<bool> _importAdminToken(String raw) async {
     final trimmed = raw.trim();
     if (trimmed.isEmpty) return false;
+
+    // Token court type SHIFU_VPN-XXXX-XXXX-XXXX → active via panel / marque local
+    final shortToken = RegExp(r'^SHIFU_VPN-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$', caseSensitive: false);
+    if (shortToken.hasMatch(trimmed)) {
+      final p = await SharedPreferences.getInstance();
+      await p.setString('adminToken', trimmed.toUpperCase());
+      addLog("Token admin enregistré");
+      // Tente une synchro panel immédiate
+      await _syncFromVpsPanel(manual: true);
+      if (mounted) {
+        showSnack(t("token_ok"), green);
+      }
+      return true;
+    }
 
     try {
       String? remark;
@@ -2538,7 +2605,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     final savedName = (p.getString('userName') ?? "").trim();
     final displayName = savedName.isEmpty ? "Utilisateur" : savedName;
 
-    String remaining = "Ilimitado";
+    String remaining = t("quota_unlimited");
     if (dataQuotaBytes != null && dataQuotaBytes! > 0) {
       final left = (dataQuotaBytes! - consumedBytes).clamp(0, dataQuotaBytes!);
       remaining = formatBytes(left);
@@ -2961,19 +3028,25 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     }
   }
 
-  Future<void> _checkForAppUpdate() async {
+  Future<void> _checkForAppUpdate({bool manual = false}) async {
     try {
       final resp = await http
           .get(Uri.parse(_updateUrl))
           .timeout(const Duration(seconds: 8));
-      if (resp.statusCode != 200) return;
+      if (resp.statusCode != 200) {
+        if (manual && mounted) showSnack(t("no_update"), text2);
+        return;
+      }
       final map = jsonDecode(resp.body) as Map<String, dynamic>;
       final remoteVersion = map['currentVersion']?.toString() ?? "";
       final force = map['forceUpdate'] == true;
       final notes = map['releaseNotes']?.toString() ?? "";
       final downloadUrl = map['downloadUrl']?.toString() ?? "";
 
-      if (remoteVersion.isEmpty) return;
+      if (remoteVersion.isEmpty) {
+        if (manual && mounted) showSnack(t("no_update"), text2);
+        return;
+      }
 
       final packageInfo = await PackageInfo.fromPlatform();
       final localVersion = packageInfo.version;
@@ -2988,7 +3061,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             shape:
                 RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
             title: Text(
-              "Mise à jour SHIFU VPN !",
+              t("update_available"),
               style: TextStyle(color: text, fontWeight: FontWeight.w800),
             ),
             content: Column(
@@ -3010,7 +3083,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               if (!force)
                 TextButton(
                   onPressed: () => Navigator.pop(ctx),
-                  child: Text("Plus tard", style: TextStyle(color: text3)),
+                  child: Text(t("later"), style: TextStyle(color: text3)),
                 ),
               ElevatedButton(
                 onPressed: () async {
@@ -3021,13 +3094,17 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                   backgroundColor: roseAccent,
                   foregroundColor: Colors.white,
                 ),
-                child: const Text("Télécharger maintenant"),
+                child: Text(t("update_now")),
               ),
             ],
           ),
         );
+      } else if (manual && mounted) {
+        showSnack(t("no_update"), green);
       }
-    } catch (_) {}
+    } catch (_) {
+      if (manual && mounted) showSnack(t("no_update"), text2);
+    }
   }
 
   Future<void> _openDownloadUrl(String? rawUrl) async {
@@ -3458,7 +3535,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                   border: Border.all(color: border),
                 ),
                 child: Text(
-                  "SHIFU VPN est une solution VPN professionnelle haute performance conçue pour garantir une connexion rapide, stable et chiffrée (SSH - Payload & SlowDNS dnstt-client).\n\nDoté d'un moteur de reconnexion automatique intelligente (style Dark Tunnel), d'un contrôle de latence et de débit en temps réel, ainsi que du partage Hotspot sans root, SHIFU VPN maintient votre confidentialité et votre accès réseau en toutes circonstances.",
+                  t("about_body"),
                   style: TextStyle(
                     fontSize: 12,
                     height: 1.48,
@@ -3494,7 +3571,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            "Nom DEV : SHIFU VPN🇨🇲",
+                            t("dev_name"),
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w800,
@@ -3621,6 +3698,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       id = _generateInstallationId();
       await p.setString('installationId', id);
       addLog("Nouvel identifiant SHIFU VPN généré : $id");
+    } else if (id.startsWith('XB-')) {
+      // Migration ancien préfixe XB → SHIFU
+      id = 'SHIFU-${id.substring(3)}';
+      await p.setString('installationId', id);
     }
     if (mounted) {
       setState(() => installationId = id!);
@@ -3913,13 +3994,49 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     final sdPass = _slowDnsPassCtrl.text;
     if (sdUser.isNotEmpty) safe = safe.replaceAll(sdUser, "*******");
     if (sdPass.isNotEmpty) safe = safe.replaceAll(sdPass, "*******");
-    safe = safe
-        .replaceAll(kDefaultSshHost, "*******")
-        .replaceAll(kDefaultSshUser, "*******")
-        .replaceAll(kDefaultSshPass, "*******");
-    final t = DateTime.now().toString().substring(11, 19);
+    // Masquer infos techniques (protocole / serveur) côté client
+    final lower = safe.toLowerCase();
+    final sensitive = lower.contains('ssh') ||
+        lower.contains('payload') ||
+        lower.contains('slowdns') ||
+        lower.contains('dnstt') ||
+        lower.contains('vless') ||
+        lower.contains('vmess') ||
+        lower.contains('trojan') ||
+        lower.contains('socks') ||
+        lower.contains('udpgw') ||
+        lower.contains('tun2socks') ||
+        lower.contains('host=') ||
+        lower.contains('serveur #') ||
+        lower.contains('server #') ||
+        lower.contains('auto-config') ||
+        lower.contains('pubkey') ||
+        RegExp(r'\bport\s*[:=]?\s*\d+').hasMatch(lower);
+    if (sensitive) {
+      final keep = lower.contains('token') ||
+          lower.contains('activation') ||
+          lower.contains('attente') ||
+          lower.contains('id ') ||
+          lower.contains('quota') ||
+          lower.contains('expir');
+      if (!keep) {
+        if (estConnecte) {
+          safe = "Connexion active";
+        } else if (enCours) {
+          safe = "Connexion en cours...";
+        } else {
+          safe = "Événement réseau";
+        }
+      }
+    }
+    final ts = DateTime.now();
+    final line =
+        "[${ts.hour.toString().padLeft(2, '0')}:${ts.minute.toString().padLeft(2, '0')}:${ts.second.toString().padLeft(2, '0')}] $safe";
     if (mounted) {
-      setState(() => logs.add("[$t] $safe"));
+      setState(() {
+        logs.insert(0, line);
+        if (logs.length > 200) logs.removeLast();
+      });
     }
   }
 
@@ -4342,7 +4459,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
   Future<void> _openWhatsAppGroup() async {
     const url =
-        "https://chat.whatsapp.com/GtBg9UmAV0k0ZwyfA07NkX?s=cl&p=a&mlu=4&ilr=4&iam=2";
+        "https://chat.whatsapp.com/Dfo1dmJI1iRCCx6nPK3Nln?s=cl&p=a&iam=2";
     final uri = Uri.parse(url);
     try {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
@@ -4666,10 +4783,30 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           ),
         ),
         const SizedBox(width: 10),
-        ShifuShield(
-          size: 34,
-          isGlowing: estConnecte || enCours,
-          isConnected: estConnecte,
+        // Petit logo SHIFU (panda)
+        Container(
+          width: 36,
+          height: 36,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(
+              color: estConnecte ? green : roseAccent,
+              width: 1.8,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: (estConnecte ? green : roseAccent).withOpacity(0.35),
+                blurRadius: 8,
+              ),
+            ],
+          ),
+          child: ClipOval(
+            child: Image.asset(
+              'assets/logo.png',
+              fit: BoxFit.cover,
+              filterQuality: FilterQuality.high,
+            ),
+          ),
         ),
         const SizedBox(width: 10),
         Expanded(
@@ -4752,6 +4889,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             if (v == 'lang_theme') _showLanguageThemeDialog();
             if (v == 'whatsapp') _openWhatsAppGroup();
             if (v == 'about') _showAboutDialog();
+            if (v == 'check_update') _checkForAppUpdate(manual: true);
             if (v == 'reset_app') _resetEntireApp();
           },
           itemBuilder: (_) => [
@@ -4761,7 +4899,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                 children: [
                   Icon(Icons.sync_rounded, size: 18, color: roseAccent),
                   const SizedBox(width: 12),
-                  Text("Actualiser mon compte",
+                  Text(t("refresh_account"),
                       style: TextStyle(color: text, fontSize: 13.5)),
                 ],
               ),
@@ -4789,12 +4927,23 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               ),
             ),
             PopupMenuItem(
+              value: 'check_update',
+              child: Row(
+                children: [
+                  Icon(Icons.system_update_rounded, size: 18, color: roseAccent),
+                  const SizedBox(width: 12),
+                  Text(t("check_update"),
+                      style: TextStyle(color: text, fontSize: 13.5)),
+                ],
+              ),
+            ),
+            PopupMenuItem(
               value: 'about',
               child: Row(
                 children: [
                   Icon(Icons.info_outline_rounded, size: 18, color: roseAccent),
                   const SizedBox(width: 12),
-                  Text("À propos de SHIFU VPN",
+                  Text(t("about_app"),
                       style: TextStyle(color: text, fontSize: 13.5)),
                 ],
               ),
@@ -4806,7 +4955,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                   const Icon(Icons.chat_rounded,
                       size: 18, color: Color(0xFF25D366)),
                   const SizedBox(width: 12),
-                  Text("Groupe WhatsApp",
+                  Text(t("whatsapp_group"),
                       style: TextStyle(color: text, fontSize: 13.5)),
                 ],
               ),
@@ -4987,61 +5136,20 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
   /// Sélecteur de mode (VPN Auto-Config vs SlowDNS) + débits live
   Widget _buildModeAndSpeedBar() {
+    // Modes techniques masqués pour le client — débit uniquement
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
         color: card,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: border),
       ),
-      child: Column(
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: _modeChip(
-                  label: kModeAutoConfig,
-                  icon: Icons.terminal_rounded,
-                  selected: modeSelectionne == kModeAutoConfig,
-                  onTap: () => _switchMode(kModeAutoConfig),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _modeChip(
-                  label: kModeSlowDns,
-                  icon: Icons.dns_rounded,
-                  selected: modeSelectionne == kModeSlowDns,
-                  onTap: () => _switchMode(kModeSlowDns),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                modeSelectionne == kModeSlowDns
-                    ? "Tunnel DNS (dnstt-client + SSH)"
-                    : "Mode verrouillé SSH - Payload",
-                style: TextStyle(
-                  color: text2,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              Row(
-                children: [
-                  _speedTag(
-                      Icons.arrow_upward_rounded, currentUpSpeed, roseAccent),
-                  const SizedBox(width: 8),
-                  _speedTag(
-                      Icons.arrow_downward_rounded, currentDownSpeed, green),
-                ],
-              ),
-            ],
-          ),
+          _speedTag(Icons.arrow_upward_rounded, currentUpSpeed, roseAccent),
+          Container(width: 1, height: 28, color: border),
+          _speedTag(Icons.arrow_downward_rounded, currentDownSpeed, green),
         ],
       ),
     );
@@ -5565,7 +5673,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                hasQuota ? "VOLUME CONSOMMÉ" : "DATOS : ILIMITADO",
+                hasQuota ? "${t("quota_label")} : ${formatBytes(dataQuotaBytes!)}" : t("quota_unlimited"),
                 style: TextStyle(
                   color: roseAccent,
                   fontSize: 11,
