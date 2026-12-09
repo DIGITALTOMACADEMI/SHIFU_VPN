@@ -1,43 +1,100 @@
-SHIFU VPN v1.0.0 - Fast & Secure VPN Client
+<div align="center">🛡️ SHIFU VPN
 
-""Version" (https://img.shields.io/badge/Version-1.0.0-blue)"
-""Flutter" (https://img.shields.io/badge/Flutter-3.24+-02569B?logo=flutter)" (https://flutter.dev)
+⚡ Fast • Secure • Reliable
 
-SHIFU VPN est une application VPN professionnelle (SSH-Payload & SlowDNS) avec panel d'administration.
+""Version" (https://img.shields.io/badge/Version-1.0.0-blue?style=for-the-badge)"
+""Flutter" (https://img.shields.io/badge/Flutter-3.24+-02569B?style=for-the-badge&logo=flutter)" (https://flutter.dev)
+""Platform" (https://img.shields.io/badge/Platform-Android-success?style=for-the-badge&logo=android)"
 
-Créateur / Support
+Une application VPN Android professionnelle basée sur SSH Payload et SlowDNS, avec un Panel d'administration moderne.
 
-- WhatsApp : +237654145540
-- Canal Telegram : https://t.me/SHIFU_VPN2
+</div>---
 
-Nouveautés
+✨ Fonctionnalités
 
-1. Import de token admin : collez un token "shifu://config/...", "ssh://..." ou un fichier JSON fourni par l'administrateur (menu ⋮ → Importer le token admin).
-2. Changement de langue : Français / English (menu ⋮ → Langue / Couleur).
-3. Changement de couleur : 6 thèmes (Rose, Bleu, Vert, Violet, Orange, Turquoise).
-4. Activation par ID appareil via le Panel Admin (Firebase).
-5. Notifications d'expiration, de quota et de diffusion (Broadcast) via GitHub.
+- 🔐 SSH Payload
+- 🌐 SlowDNS
+- ⚡ Connexion rapide et sécurisée
+- 🔑 Import de Token Admin
+- 🌍 Français / English
+- 🎨 6 thèmes de couleurs
+- 📱 Activation par ID appareil
+- ☁️ Synchronisation Firebase
+- 📢 Notifications Broadcast
+- 🔄 Détection automatique des mises à jour
 
-Build
+---
 
-Android (Flutter)
+🚀 Nouveautés v1.0.0
+
+✅ Import de configuration via :
+
+- "shifu://config/..."
+- "ssh://..."
+- JSON
+
+🎨 Personnalisation :
+
+- 🇫🇷 Français
+- 🇺🇸 English
+- 💙 Bleu
+- 💚 Vert
+- 🧡 Orange
+- 💜 Violet
+- 🩵 Turquoise
+- 💗 Rose
+
+---
+
+📦 Compilation
+
+🤖 Android
 
 flutter pub get
 flutter build apk --release
 
-Web / Panel Admin (React + Vite)
+🌐 Panel Admin
 
 npm install
 npm run build
 
-Panel Admin
+---
 
-Voir "PROCEDURE_PANEL.md" pour la procédure complète de création du panel.
+📂 Structure du projet
 
-Structure
+lib/
+ └── main.dart
 
-- "lib/main.dart" — Application Flutter Android
-- "src/" — Interface Web + Panel Admin (React)
-- "src/components/VpsAdminPanel.tsx" — Panel de gestion des clients
-- "public/broadcast.json" — Notifications Broadcast via GitHub
-- "public/app-update.json" — Détection des nouvelles versions
+src/
+ ├── components/
+ │   └── VpsAdminPanel.tsx
+ └── ...
+
+public/
+ ├── broadcast.json
+ └── app-update.json
+
+PROCEDURE_PANEL.md
+README.md
+
+---
+
+📞 Support
+
+WhatsApp
+
+📱 +237654145540
+
+Telegram
+
+📢 https://t.me/SHIFU_VPN2
+
+---
+
+<div align="center">❤️ Développé avec Flutter
+
+SHIFU VPN v1.0.0
+
+Fast • Secure • Reliable
+
+</div>
