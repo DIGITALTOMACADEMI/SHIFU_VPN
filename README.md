@@ -1,100 +1,49 @@
-<div align="center">🛡️ SHIFU VPN
+# 🛡️ SHIFU VPN
 
-⚡ Fast • Secure • Reliable
+> ⚡ Fast • Secure • Reliable
 
-""Version" (https://img.shields.io/badge/Version-1.0.0-blue?style=for-the-badge)"
-""Flutter" (https://img.shields.io/badge/Flutter-3.24+-02569B?style=for-the-badge&logo=flutter)" (https://flutter.dev)
-""Platform" (https://img.shields.io/badge/Platform-Android-success?style=for-the-badge&logo=android)"
+![Version](https://img.shields.io/badge/Version-1.0.0-blue?style=for-the-badge)
+![Flutter](https://img.shields.io/badge/Flutter-3.24+-02569B?style=for-the-badge&logo=flutter)
+![Android](https://img.shields.io/badge/Platform-Android-success?style=for-the-badge&logo=android)
 
-Une application VPN Android professionnelle basée sur SSH Payload et SlowDNS, avec un Panel d'administration moderne.
+---
 
-</div>---
+## 📱 Description
 
-✨ Fonctionnalités
+SHIFU VPN est une application VPN Android professionnelle basée sur **SSH Payload** et **SlowDNS**, avec un **Panel Admin** moderne.
+
+## ✨ Fonctionnalités
 
 - 🔐 SSH Payload
 - 🌐 SlowDNS
-- ⚡ Connexion rapide et sécurisée
+- ⚡ Connexion rapide
 - 🔑 Import de Token Admin
 - 🌍 Français / English
-- 🎨 6 thèmes de couleurs
-- 📱 Activation par ID appareil
-- ☁️ Synchronisation Firebase
-- 📢 Notifications Broadcast
-- 🔄 Détection automatique des mises à jour
+- 🎨 6 thèmes
+- 📢 Notifications
+- ☁️ Firebase
 
----
+## 📦 Compilation
 
-🚀 Nouveautés v1.0.0
+### Android
 
-✅ Import de configuration via :
-
-- "shifu://config/..."
-- "ssh://..."
-- JSON
-
-🎨 Personnalisation :
-
-- 🇫🇷 Français
-- 🇺🇸 English
-- 💙 Bleu
-- 💚 Vert
-- 🧡 Orange
-- 💜 Violet
-- 🩵 Turquoise
-- 💗 Rose
-
----
-
-📦 Compilation
-
-🤖 Android
-
+```bash
 flutter pub get
 flutter build apk --release
+```
 
-🌐 Panel Admin
+### Panel Admin
 
+```bash
 npm install
 npm run build
+```
+
+## 📞 Support
+
+- **WhatsApp :** +237654145540
+- **Telegram :** https://t.me/SHIFU_VPN2
 
 ---
 
-📂 Structure du projet
-
-lib/
- └── main.dart
-
-src/
- ├── components/
- │   └── VpsAdminPanel.tsx
- └── ...
-
-public/
- ├── broadcast.json
- └── app-update.json
-
-PROCEDURE_PANEL.md
-README.md
-
----
-
-📞 Support
-
-WhatsApp
-
-📱 +237654145540
-
-Telegram
-
-📢 https://t.me/SHIFU_VPN2
-
----
-
-<div align="center">❤️ Développé avec Flutter
-
-SHIFU VPN v1.0.0
-
-Fast • Secure • Reliable
-
-</div>
+**SHIFU VPN v1.0.0**
