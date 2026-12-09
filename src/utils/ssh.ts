@@ -31,7 +31,7 @@ export function generateDeviceId(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const pick = (len: number) =>
     Array.from({ length: len }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
-  return `XB-${pick(4)}-${pick(4)}`;
+  return `SHIFU-${pick(4)}-${pick(4)}`;
 }
 
 export function isValidAppId(id: string): boolean {

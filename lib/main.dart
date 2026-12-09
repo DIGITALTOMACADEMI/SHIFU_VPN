@@ -1893,11 +1893,11 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   bool _isPanelSuspended = false;
   bool _isSyncingPanel = false;
 
-  static const String _panelProjectId = "learned-osprey-43rp2";
+  static const String _panelProjectId = "intricate-mile-5v4kj";
   static const String _panelDatabaseId =
-      "ai-studio-waaaaaa-2c6c3d45-a1c7-4bba-a02c-294f8675118c";
+      "ai-studio-shifuvpn-3bae90a1-5be6-49ff-83b1-c3637101e8e0";
   static const String _panelApiKey =
-      "AIzaSyCHZ5dnKVX2XSDGeV6XbAPIA9_yKPXsNjc";
+      "AIzaSyCVE6ZByoNGhZKUwAVNQjawrANrYbrScbw";
   static const String _broadcastUrl =
       "https://raw.githubusercontent.com/meta-jeady/Versan/main/public/broadcast.json";
   static const String _updateUrl =

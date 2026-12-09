@@ -7,7 +7,6 @@ import {
   getDoc,
   limit,
   onSnapshot,
-  orderBy,
   query,
   serverTimestamp,
   setDoc,
@@ -226,18 +225,9 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
     const verifyRole = async () => {
       if (!authReady) return;
 
-      // Session mot de passe : accès UI admin (lecture/écriture Firestore nécessite encore Google)
-      if (passwordUnlocked) {
-        if (active) {
-          setIsAdminVerified(true);
-          setCheckingAdmin(false);
-        }
-        return;
-      }
-
       if (!user) {
         if (active) {
-          setIsAdminVerified(false);
+          setIsAdminVerified(passwordUnlocked);
           setCheckingAdmin(false);
         }
         return;
@@ -326,7 +316,7 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
       }
     );
 
-    const clientsQuery = query(collection(db, 'vpn_clients'), orderBy('updatedAt', 'desc'), limit(200));
+    const clientsQuery = query(collection(db, 'vpn_clients'), limit(200));
     const unsubClients = onSnapshot(
       clientsQuery,
       (snapshot) => {
@@ -362,6 +352,11 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
             createdAt: data.createdAt || null,
             updatedAt: data.updatedAt || null,
           };
+        });
+        list.sort((a, b) => {
+          const ta = a.updatedAt && typeof a.updatedAt.toMillis === 'function' ? a.updatedAt.toMillis() : 0;
+          const tb = b.updatedAt && typeof b.updatedAt.toMillis === 'function' ? b.updatedAt.toMillis() : 0;
+          return tb - ta;
         });
         setClients(list);
         setLoadingClients(false);
@@ -419,8 +414,8 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
       const rawMsg = error instanceof Error ? error.message : 'Échec de connexion Google.';
       let friendly = rawMsg;
       if (code === 'auth/unauthorized-domain') {
-        friendly =
-          "Domaine non autorisé dans Firebase Auth (auth/unauthorized-domain). Finalisez la configuration Firebase de cet applet pour autoriser ce domaine.";
+        const host = typeof window !== 'undefined' ? window.location.hostname : '';
+        friendly = `Domaine non autorisé dans Firebase Auth (${host}). Ajoutez ce domaine dans Firebase Console → Authentication → Settings → Domaines autorisés.`;
       } else if (code === 'auth/popup-blocked') {
         friendly =
           "La fenêtre de connexion Google a été bloquée par le navigateur (auth/popup-blocked). Autorisez les popups pour ce site.";
@@ -520,7 +515,11 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
   // ACTION 1: Activate a user account by ID using the active ordered server configuration (locked in APK)
   const handleActivateClientById = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user) return;
+    if (!user) {
+      setFormError('Connectez-vous avec votre compte Google administrateur pour activer un client.');
+      onShowToast('Connexion Google administrateur requise pour enregistrer.');
+      return;
+    }
     setFormError('');
 
     const cleanId = clientIdInput.trim().toUpperCase();
@@ -636,6 +635,9 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
       setClientIdInput('');
       setClientNameInput('');
     } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setFormError(`Erreur d'activation : ${msg}`);
+      onShowToast(`Échec de l'activation : ${msg}`);
       handleFirestoreError(err, OperationType.WRITE, docPath);
     } finally {
       setSubmittingClient(false);
@@ -645,7 +647,11 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
   // ACTION 2: Replace Server (Every 4 days) -> Update master server & push real-time notification + new credentials to ALL active users
   const handleValidateNewServer = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user) return;
+    if (!user) {
+      setServerFormError('Connectez-vous avec votre compte Google administrateur pour enregistrer le serveur.');
+      onShowToast('Connexion Google administrateur requise pour enregistrer.');
+      return;
+    }
     setServerFormError('');
 
     const parsed = parseDarkTunnelLine(serverLineInput);
@@ -722,6 +728,9 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
         `Nouveau serveur validé (Rev #${nextServerRev}) ! ${activeClients.length} utilisateur(s) basculé(s) et notifié(s) en temps réel.`
       );
     } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setServerFormError(`Erreur serveur : ${msg}`);
+      onShowToast(`Échec mise à jour serveur : ${msg}`);
       handleFirestoreError(err, OperationType.WRITE, 'vps_settings/default');
     } finally {
       setRotatingServer(false);
@@ -1014,7 +1023,7 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
     );
   }
 
-  if (!user) {
+  if (!user && !passwordUnlocked) {
     return (
       <div className="max-w-lg mx-auto rounded-3xl bg-white dark:bg-[#15101A] border border-pink-200/80 dark:border-pink-900/40 p-7 shadow-lg shadow-pink-500/5 space-y-6 text-center">
         <div className="w-14 h-14 mx-auto rounded-2xl bg-gradient-to-br from-pink-500/20 to-rose-600/20 border border-pink-500/30 text-pink-500 flex items-center justify-center">
@@ -1023,7 +1032,7 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
         <div className="space-y-2">
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-pink-500/10 border border-pink-500/25 text-[11px] font-bold text-pink-600 dark:text-pink-400">
             <ShieldCheck size={13} />
-            Espace Administrateur Autorisé
+            Espace Administrateur
           </span>
           <h2 className="text-xl font-extrabold text-slate-900 dark:text-white tracking-tight">
             Panel d’Activation • SHIFU VPN Pro
@@ -1031,17 +1040,6 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
           <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed max-w-sm mx-auto">
             Activez vos utilisateurs en un clic par <strong className="text-pink-500">ID APK</strong> avec configuration verrouillée automatique et rotation serveur.
           </p>
-        </div>
-
-        <div className="rounded-2xl bg-emerald-500/10 border border-emerald-500/30 p-3.5 text-left space-y-1.5 text-xs">
-          <div className="font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
-            <ShieldCheck size={14} />
-            Comptes Gmail autorisés à accéder au Panel :
-          </div>
-          <div className="font-mono text-[11px] text-slate-700 dark:text-slate-200 space-y-0.5 pl-5">
-            <div>• joeltomdark@gmail.com</div>
-            <div>• djiogofoyet@gmail.com</div>
-          </div>
         </div>
 
         <div className="rounded-2xl bg-pink-50/70 dark:bg-[#0D0A11] border border-pink-200/70 dark:border-pink-900/40 p-4 text-left space-y-2 text-xs text-slate-600 dark:text-slate-300">
@@ -1227,7 +1225,7 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
             <p className="font-bold">Session mot de passe active — écriture Firestore limitée</p>
             <p>
               Vous avez déverrouillé l’espace admin avec le mot de passe. Pour activer des clients,
-              faire tourner le serveur ou modifier les quotas, connectez-vous avec un compte Gmail autorisé (<span className="font-mono">joeltomdark@gmail.com</span> ou <span className="font-mono">djiogofoyet@gmail.com</span>).
+              faire tourner le serveur ou modifier les quotas, connectez-vous avec votre compte Google administrateur.
             </p>
             <button
               type="button"

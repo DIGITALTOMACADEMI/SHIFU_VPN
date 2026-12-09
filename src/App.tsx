@@ -44,7 +44,7 @@ import {
   ChevronLeft,
 } from 'lucide-react';
 import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
-import { doc, onSnapshot } from 'firebase/firestore';
+import { doc, getDoc, getDocFromServer, onSnapshot } from 'firebase/firestore';
 import { doc as liteDoc, getDoc as liteGetDoc } from 'firebase/firestore/lite';
 import { auth, db, liteDb, handleFirestoreError, OperationType } from './firebase';
 import { VpsAdminPanel } from './components/VpsAdminPanel';
@@ -61,6 +61,7 @@ import {
   DEFAULT_UDPGW_PORT,
   formatBytes as formatBytesUtil,
   generateDeviceId,
+  isValidAppId,
   SshPayloadConfig,
 } from './utils/ssh';
 
@@ -418,6 +419,7 @@ export default function App() {
   const isConnectedRef = useRef(isConnected);
   const isConnectingRef = useRef(isConnecting);
   const connectionModeRef = useRef(connectionMode);
+  const panelSyncStatusRef = useRef(panelSyncStatus);
   const autoReconnectRef = useRef(false);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const connectAttemptTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -427,7 +429,8 @@ export default function App() {
     isConnectedRef.current = isConnected;
     isConnectingRef.current = isConnecting;
     connectionModeRef.current = connectionMode;
-  }, [isConnected, isConnecting, connectionMode]);
+    panelSyncStatusRef.current = panelSyncStatus;
+  }, [isConnected, isConnecting, connectionMode, panelSyncStatus]);
 
   const [autoReconnect, setAutoReconnect] = useState(false);
   const [reconnectAttempts, setReconnectAttempts] = useState(0);
@@ -473,22 +476,19 @@ export default function App() {
   const [notifications, setNotifications] = useState<AppNotificationItem[]>([]);
   const [showNotificationDrawer, setShowNotificationDrawer] = useState<boolean>(false);
 
-  // Persistent Installation ID (XB-XXXX-XXXX)
-  const [installationId] = useState<string>(() => {
+  // Persistent Installation ID (SHIFU-XXXX-XXXX)
+  const [installationId, setInstallationId] = useState<string>(() => {
     const saved = localStorage.getItem('shifu_installation_id');
-    if (saved) {
-      if (saved.startsWith('SHIFU-') && /^SHIFU-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(saved)) {
-        const migrated = `XB-${saved.slice(6)}`;
-        localStorage.setItem('shifu_installation_id', migrated);
-        return migrated;
-      }
-      return saved;
-    }
+    if (saved) return saved;
     const id = generateDeviceId();
     localStorage.setItem('shifu_installation_id', id);
     return id;
   });
   const [copiedId, setCopiedId] = useState(false);
+  const [syncingAccount, setSyncingAccount] = useState(false);
+  const [editingDeviceId, setEditingDeviceId] = useState(false);
+  const [deviceIdDraft, setDeviceIdDraft] = useState('');
+  const [deviceIdError, setDeviceIdError] = useState('');
 
   // Logs (concise & clean — never expose raw server host/user/pass/payload)
   const [logs, setLogs] = useState<string[]>([
@@ -682,100 +682,123 @@ export default function App() {
     return () => clearInterval(pollInterval);
   }, []);
 
-  // 3B. Real-Time VPS Panel Sync + 4-Day Server Replacement Auto-Switch
-  useEffect(() => {
-    if (!installationId) return;
-    const clientPath = `vpn_clients/${installationId}`;
-    let active = true;
-    let receivedSnapshot = false;
+  const applyClientSnapshotRef = useRef<
+    (exists: boolean, data: Record<string, unknown> | undefined) => 'active' | 'suspended' | 'waiting'
+  >(() => 'waiting');
 
-    const applyClientSnapshot = (exists: boolean, data: Record<string, unknown> | undefined) => {
-      if (!active) return;
-      if (!exists || !data) {
-        setPanelSyncStatus('waiting');
-        setConfig(null);
-        localStorage.removeItem('shifu_saved_ssh_config');
-        if (connectionModeRef.current === 'autoconfig' && (isConnectedRef.current || isConnectingRef.current)) {
-          setIsConnected(false);
-          setIsConnecting(false);
-          setStatusText('Déconnecté');
-        }
-        return;
+  const applyClientSnapshot = (
+    exists: boolean,
+    data: Record<string, unknown> | undefined
+  ): 'active' | 'suspended' | 'waiting' => {
+    if (!exists || !data) {
+      panelSyncStatusRef.current = 'waiting';
+      setPanelSyncStatus('waiting');
+      setConfig(null);
+      localStorage.removeItem('shifu_saved_ssh_config');
+      if (connectionModeRef.current === 'autoconfig' && (isConnectedRef.current || isConnectingRef.current)) {
+        setIsConnected(false);
+        setIsConnecting(false);
+        setStatusText('Déconnecté');
       }
+      return 'waiting';
+    }
 
-      const remoteStatus = data.status === 'suspended' ? 'suspended' : 'active';
-      const remoteName = String(data.clientName || '').trim();
-      const remoteRemark = String(data.remark || DEFAULT_SSH_REMARK).trim();
-      const remoteHost = String(data.sshHost || DEFAULT_SSH_HOST).trim();
-      const remotePort = Number(data.sshPort || DEFAULT_SSH_PORT);
-      const remoteUdpgw = Number(data.udpgwPort ?? DEFAULT_UDPGW_PORT);
-      const remoteUser = String(data.sshUser || DEFAULT_SSH_USER).trim();
-      const remotePass = String(data.sshPass || DEFAULT_SSH_PASS).trim();
-      const remotePayload = String(data.payload || DEFAULT_SSH_PAYLOAD).trim();
-      const remoteLimit = Number(data.maxConnections || DEFAULT_SSH_LIMIT);
-      const remoteQuotaGb = Number(data.quotaGb || 0);
-      const remoteQuotaBytes = Number(data.quotaBytes || 0);
-      const remoteExpire = String(data.expireDate || '').trim();
-      const remoteUsageKey = String(data.usageKey || '');
-      const remoteRev = Number(data.configRevision || 1);
-      const remoteServerRev = Number(data.serverRevision || 1);
-      const remoteServerNotice = String(data.serverNotice || '').trim();
+    const remoteStatus = data.status === 'suspended' ? 'suspended' : 'active';
+    const remoteName = String(data.clientName || '').trim();
+    const remoteRemark = String(data.remark || DEFAULT_SSH_REMARK).trim();
+    const remoteHost = String(data.sshHost || DEFAULT_SSH_HOST).trim();
+    const remotePort = Number(data.sshPort || DEFAULT_SSH_PORT);
+    const remoteUdpgw = Number(data.udpgwPort ?? DEFAULT_UDPGW_PORT);
+    const remoteUser = String(data.sshUser || DEFAULT_SSH_USER).trim();
+    const remotePass = String(data.sshPass || DEFAULT_SSH_PASS).trim();
+    const remotePayload = String(data.payload || DEFAULT_SSH_PAYLOAD).trim();
+    const remoteLimit = Number(data.maxConnections || DEFAULT_SSH_LIMIT);
+    const remoteQuotaGb = Number(data.quotaGb || 0);
+    const remoteQuotaBytes = Number(data.quotaBytes || 0);
+    const remoteExpire = String(data.expireDate || '').trim();
+    const remoteUsageKey = String(data.usageKey || '');
+    const remoteRev = Number(data.configRevision || 1);
+    const remoteServerRev = Number(data.serverRevision || 1);
+    const remoteServerNotice = String(data.serverNotice || '').trim();
+    const remoteProtocol = String(data.protocol || 'SSH-PAYLOAD').trim().toUpperCase();
+    const remoteSlowNs = String(data.slowDnsNameserver || '').trim();
+    const remoteSlowPubkey = String(data.slowDnsPubkey || '').trim();
+    const remoteSlowResolver = String(data.slowDnsResolver || '1.1.1.1').trim() || '1.1.1.1';
+    const remoteSlowSshPort = Number(data.slowDnsSshPort || 22) || 22;
 
-      if (remoteStatus === 'suspended') {
-        setPanelSyncStatus('suspended');
-        if (connectionModeRef.current === 'autoconfig') {
-          autoReconnectRef.current = false;
-          setAutoReconnect(false);
-          if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
-          if (connectAttemptTimerRef.current) clearTimeout(connectAttemptTimerRef.current);
-          setIsConnected(false);
-          setIsConnecting(false);
-          setStatusText('Déconnecté');
-          addLog('Accès VPN suspendu en temps réel depuis le Panel Admin');
-          showToast('Accès suspendu par l’administrateur VPS.');
-        }
-        return;
+    if (remoteStatus === 'suspended') {
+      panelSyncStatusRef.current = 'suspended';
+      setPanelSyncStatus('suspended');
+      if (isConnectedRef.current || isConnectingRef.current) {
+        autoReconnectRef.current = false;
+        setAutoReconnect(false);
+        if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
+        if (connectAttemptTimerRef.current) clearTimeout(connectAttemptTimerRef.current);
+        setIsConnected(false);
+        setIsConnecting(false);
+        setStatusText('Déconnecté');
+        addLog('Accès VPN suspendu depuis le Panel Admin');
+        showToast('Accès suspendu par l’administrateur VPS.');
       }
+      return 'suspended';
+    }
 
-      setPanelSyncStatus('active');
-      setServerRevision(remoteServerRev);
+    const wasNotActive = panelSyncStatusRef.current !== 'active';
+    panelSyncStatusRef.current = 'active';
+    setPanelSyncStatus('active');
+    setServerRevision(remoteServerRev);
 
-      if (remoteName) {
-        setUserName(remoteName);
-        localStorage.setItem('shifu_user_name', remoteName);
-      }
+    if (remoteName) {
+      setUserName(remoteName);
+      localStorage.setItem('shifu_user_name', remoteName);
+    }
 
-      setTotalQuotaGb(remoteQuotaGb);
-      localStorage.setItem('shifu_total_quota_gb', String(remoteQuotaGb));
+    setTotalQuotaGb(remoteQuotaGb);
+    localStorage.setItem('shifu_total_quota_gb', String(remoteQuotaGb));
 
-      if (remoteExpire) {
-        const isoDate = remoteExpire.split('T')[0];
-        setExpiryDate(isoDate);
-        localStorage.setItem('shifu_expiry_date', isoDate);
-      }
+    if (remoteExpire) {
+      const isoDate = remoteExpire.split('T')[0];
+      setExpiryDate(isoDate);
+      localStorage.setItem('shifu_expiry_date', isoDate);
+    }
 
-      const prevUsageKey = localStorage.getItem('shifu_panel_usage_key');
-      if (remoteUsageKey && prevUsageKey !== remoteUsageKey) {
-        localStorage.setItem('shifu_panel_usage_key', remoteUsageKey);
-        setTotalTrafficBytes(0);
-        setLastMilestone200Mb(0);
-        localStorage.setItem('shifu_traffic_bytes', '0');
-        localStorage.setItem('shifu_last_milestone_200mb', '0');
-      }
+    const prevUsageKey = localStorage.getItem('shifu_panel_usage_key');
+    if (remoteUsageKey && prevUsageKey !== remoteUsageKey) {
+      localStorage.setItem('shifu_panel_usage_key', remoteUsageKey);
+      setTotalTrafficBytes(0);
+      setLastMilestone200Mb(0);
+      localStorage.setItem('shifu_traffic_bytes', '0');
+      localStorage.setItem('shifu_last_milestone_200mb', '0');
+    }
 
-      const isUnlimited = remoteQuotaGb <= 0 || remoteQuotaBytes <= 0;
-      // Toujours verrouillé (locked: true) — aucune modification manuelle côté client
-      const syncedConfig: SshPayloadConfig = {
-        raw: buildSshUri({
-          remark: remoteRemark,
-          sshHost: remoteHost,
-          sshPort: remotePort,
-          udpgwPort: remoteUdpgw,
-          sshUser: remoteUser,
-          sshPass: remotePass,
-          payload: remotePayload,
-        }),
-        mode: 'SSH - Payload',
+    const isUnlimited = remoteQuotaGb <= 0 || remoteQuotaBytes <= 0;
+    const isSlowDnsMode = remoteProtocol === 'SLOWDNS' && remoteSlowNs.length > 0 && remoteSlowPubkey.length > 0;
+
+    if (isSlowDnsMode) {
+      setSlowDnsNs(remoteSlowNs);
+      setSlowDnsPubKey(remoteSlowPubkey);
+      setSlowDnsResolver(remoteSlowResolver);
+      setSlowDnsUser(remoteUser);
+      setSlowDnsPass(remotePass);
+      setSlowDnsSshPort(String(remoteSlowSshPort));
+      localStorage.setItem('shifu_slowdns_ns', remoteSlowNs);
+      localStorage.setItem('shifu_slowdns_pubkey', remoteSlowPubkey);
+      localStorage.setItem('shifu_slowdns_resolver', remoteSlowResolver);
+      localStorage.setItem('shifu_slowdns_user', remoteUser);
+      localStorage.setItem('shifu_slowdns_pass', remotePass);
+      localStorage.setItem('shifu_slowdns_ssh_port', String(remoteSlowSshPort));
+      setConnectionMode('slowdns');
+      connectionModeRef.current = 'slowdns';
+      localStorage.setItem('shifu_vpn_mode', 'slowdns');
+    } else if (connectionModeRef.current === 'slowdns' && remoteProtocol === 'SSH-PAYLOAD') {
+      setConnectionMode('autoconfig');
+      connectionModeRef.current = 'autoconfig';
+      localStorage.setItem('shifu_vpn_mode', 'autoconfig');
+    }
+
+    // Toujours verrouillé (locked: true) — aucune modification manuelle côté client
+    const syncedConfig: SshPayloadConfig = {
+      raw: buildSshUri({
         remark: remoteRemark,
         sshHost: remoteHost,
         sshPort: remotePort,
@@ -783,88 +806,159 @@ export default function App() {
         sshUser: remoteUser,
         sshPass: remotePass,
         payload: remotePayload,
-        limit: remoteLimit,
-        isUnlimited,
-        isLocked: true,
-        expireDate: remoteExpire || null,
-        quotaBytes: isUnlimited ? null : remoteQuotaBytes,
-      };
-
-      setConfig(syncedConfig);
-      localStorage.setItem('shifu_saved_ssh_config', JSON.stringify(syncedConfig));
-
-      const prevServerRev = parseInt(localStorage.getItem('shifu_server_rev') || '0', 10);
-      const lastRev = parseInt(localStorage.getItem('shifu_panel_rev') || '0', 10);
-      const serverChanged = prevServerRev > 0 && remoteServerRev > prevServerRev;
-
-      localStorage.setItem('shifu_server_rev', String(remoteServerRev));
-      localStorage.setItem('shifu_panel_rev', String(remoteRev));
-
-      if (serverChanged) {
-        const notifText =
-          remoteServerNotice ||
-          `Nouveau serveur SSH activé (Serveur #${remoteServerRev}). Basculement automatique effectué.`;
-        setServerUpdateNotice(notifText);
-        playChime('broadcast');
-        sendSystemNotification('SHIFU VPN • Nouveau Serveur Activé', notifText);
-        pushNotification({
-          title: `Nouveau serveur #${remoteServerRev} (${remoteRemark})`,
-          message: notifText,
-          type: 'system',
-        });
-        addLog(`🔄 Nouveau serveur reçu (Rev #${remoteServerRev}) : ${notifText}`);
-        showToast(notifText);
-
-        // Reconnexion automatique sur le nouveau serveur si le tunnel Auto-Config était actif
-        if (connectionModeRef.current === 'autoconfig' && (isConnectedRef.current || isConnectingRef.current)) {
-          setIsConnected(false);
-          setIsConnecting(true);
-          setStatusText('Connexion...');
-          addLog('Basculement automatique du tunnel vers le nouveau serveur...');
-          setTimeout(() => {
-            setIsConnecting(false);
-            setIsConnected(true);
-            setStatusText('Protégé');
-            playChime('success');
-            addLog('Connected success');
-            showToast(`Connecté au serveur #${remoteServerRev} !`);
-          }, 850);
-        }
-      } else if (remoteRev !== lastRev) {
-        playChime('success');
-        const quotaText = isUnlimited ? 'Datos: Ilimitado' : `${remoteQuotaGb} Go`;
-        addLog(`Compte activé depuis le Panel Admin : ${remoteRemark} (${quotaText} • Serveur #${remoteServerRev})`);
-        pushNotification({
-          title: 'Compte VPN Activé',
-          message: `Bonjour ${remoteName || 'Client'}, votre accès verrouillé ${remoteRemark} (${quotaText}) est prêt. Appuyez sur START.`,
-          type: 'system',
-        });
-        sendSystemNotification(
-          'SHIFU VPN • Compte Activé',
-          `Votre accès ${remoteRemark} (${quotaText}) est prêt. Touchez START pour vous connecter.`
-        );
-        showToast(`Compte activé (${remoteRemark} • ${quotaText}). Appuyez sur START.`);
-      }
+      }),
+      mode: 'SSH - Payload',
+      remark: remoteRemark,
+      sshHost: remoteHost,
+      sshPort: remotePort,
+      udpgwPort: remoteUdpgw,
+      sshUser: remoteUser,
+      sshPass: remotePass,
+      payload: remotePayload,
+      limit: remoteLimit,
+      isUnlimited,
+      isLocked: true,
+      expireDate: remoteExpire || null,
+      quotaBytes: isUnlimited ? null : remoteQuotaBytes,
     };
+
+    setConfig(syncedConfig);
+    localStorage.setItem('shifu_saved_ssh_config', JSON.stringify(syncedConfig));
+
+    const prevServerRev = parseInt(localStorage.getItem('shifu_server_rev') || '0', 10);
+    const lastRev = parseInt(localStorage.getItem('shifu_panel_rev') || '0', 10);
+    const serverChanged = prevServerRev > 0 && remoteServerRev > prevServerRev;
+
+    localStorage.setItem('shifu_server_rev', String(remoteServerRev));
+    localStorage.setItem('shifu_panel_rev', String(remoteRev));
+
+    if (serverChanged) {
+      const notifText =
+        remoteServerNotice ||
+        `Nouveau serveur SSH activé (Serveur #${remoteServerRev}). Basculement automatique effectué.`;
+      setServerUpdateNotice(notifText);
+      playChime('broadcast');
+      sendSystemNotification('SHIFU VPN • Nouveau Serveur Activé', notifText);
+      pushNotification({
+        title: `Nouveau serveur #${remoteServerRev} (${remoteRemark})`,
+        message: notifText,
+        type: 'system',
+      });
+      addLog(`🔄 Nouveau serveur reçu (Rev #${remoteServerRev}) : ${notifText}`);
+      showToast(notifText);
+
+      // Reconnexion automatique sur le nouveau serveur si le tunnel était actif
+      if (isConnectedRef.current || isConnectingRef.current) {
+        setIsConnected(false);
+        setIsConnecting(true);
+        setStatusText('Connexion...');
+        addLog('Basculement automatique du tunnel vers le nouveau serveur...');
+        setTimeout(() => {
+          setIsConnecting(false);
+          setIsConnected(true);
+          setStatusText('Protégé');
+          playChime('success');
+          addLog('Connected success');
+          showToast(`Connecté au serveur #${remoteServerRev} !`);
+        }, 850);
+      }
+    } else if (wasNotActive || remoteRev !== lastRev) {
+      playChime('success');
+      const quotaText = isUnlimited ? 'Datos: Ilimitado' : `${remoteQuotaGb} Go`;
+      const modeLabel = isSlowDnsMode ? 'SlowDNS' : remoteRemark;
+      addLog(`Compte activé : ${modeLabel} (${quotaText} • Serveur #${remoteServerRev})`);
+      pushNotification({
+        title: 'Compte VPN Activé',
+        message: `Bonjour ${remoteName || 'Client'}, votre accès verrouillé ${modeLabel} (${quotaText}) est prêt. Appuyez sur START.`,
+        type: 'system',
+      });
+      sendSystemNotification(
+        'SHIFU VPN • Compte Activé',
+        `Votre accès ${modeLabel} (${quotaText}) est prêt. Touchez START pour vous connecter.`
+      );
+      showToast(`Compte activé (${modeLabel} • ${quotaText}). Appuyez sur START.`);
+    }
+
+    return 'active';
+  };
+
+  applyClientSnapshotRef.current = applyClientSnapshot;
+
+  const syncAccountNow = async (
+    quiet = false,
+    targetId = installationId
+  ): Promise<'active' | 'suspended' | 'waiting'> => {
+    if (!targetId) return 'waiting';
+    if (!quiet) setSyncingAccount(true);
+    try {
+      let snapExists = false;
+      let snapData: Record<string, unknown> | undefined;
+      try {
+        const serverSnap = await getDocFromServer(doc(db, 'vpn_clients', targetId));
+        snapExists = serverSnap.exists();
+        snapData = serverSnap.data() as Record<string, unknown> | undefined;
+      } catch {
+        try {
+          const cachedSnap = await getDoc(doc(db, 'vpn_clients', targetId));
+          snapExists = cachedSnap.exists();
+          snapData = cachedSnap.data() as Record<string, unknown> | undefined;
+        } catch {
+          const restSnap = await liteGetDoc(liteDoc(liteDb, 'vpn_clients', targetId));
+          snapExists = restSnap.exists();
+          snapData = restSnap.data() as Record<string, unknown> | undefined;
+        }
+      }
+      const nextStatus = applyClientSnapshotRef.current(snapExists, snapData);
+      if (!quiet) {
+        if (nextStatus === 'waiting') {
+          showToast(`ID ${targetId} non encore activé dans le Panel.`);
+        } else if (nextStatus === 'suspended') {
+          showToast('Compte suspendu par l’administrateur.');
+        }
+      }
+      return nextStatus;
+    } catch {
+      if (!quiet) {
+        showToast('Impossible de vérifier le serveur pour le moment.');
+      }
+      return panelSyncStatusRef.current;
+    } finally {
+      if (!quiet) setSyncingAccount(false);
+    }
+  };
+
+  // 3B. Real-Time VPS Panel Sync + 4-Day Server Replacement Auto-Switch
+  useEffect(() => {
+    if (!installationId) return;
+    const clientPath = `vpn_clients/${installationId}`;
+    let active = true;
+    let receivedSnapshot = false;
 
     const fallbackTimer = setTimeout(async () => {
       if (!active || receivedSnapshot) return;
       try {
         const restSnap = await liteGetDoc(liteDoc(liteDb, 'vpn_clients', installationId));
-        if (!receivedSnapshot) {
-          applyClientSnapshot(restSnap.exists(), restSnap.data() as Record<string, unknown> | undefined);
+        if (active && !receivedSnapshot) {
+          applyClientSnapshotRef.current(
+            restSnap.exists(),
+            restSnap.data() as Record<string, unknown> | undefined
+          );
         }
       } catch {
         // Real-time listener remains active and will retry automatically
       }
-    }, 6000);
+    }, 3500);
 
     const unsub = onSnapshot(
       doc(db, 'vpn_clients', installationId),
       (snap) => {
+        if (!active) return;
         receivedSnapshot = true;
         clearTimeout(fallbackTimer);
-        applyClientSnapshot(snap.exists(), snap.data() as Record<string, unknown> | undefined);
+        applyClientSnapshotRef.current(
+          snap.exists(),
+          snap.data() as Record<string, unknown> | undefined
+        );
       },
       (err) => {
         clearTimeout(fallbackTimer);
@@ -1158,13 +1252,19 @@ export default function App() {
     };
   }, []);
 
-  const toggleConnection = () => {
+  const toggleConnection = async () => {
     if (isConnected || isConnecting || autoReconnect) {
       stopTunnelManually();
       return;
     }
 
     if (connectionMode === 'slowdns') {
+      if (panelSyncStatus === 'suspended') {
+        showToast('Votre accès VPN est suspendu par l’administrateur.');
+        addLog('Connexion refusée : accès suspendu');
+        return;
+      }
+
       const ns = slowDnsNs.trim();
       const pubkey = slowDnsPubKey.trim();
       const user = slowDnsUser.trim();
@@ -1190,9 +1290,16 @@ export default function App() {
     }
 
     if (!config || panelSyncStatus === 'waiting') {
-      showToast(`Compte en attente d’activation. Envoyez votre ID (${installationId}) à l’administrateur.`);
-      addLog(`En attente d’activation : ${installationId}`);
-      return;
+      const freshStatus = await syncAccountNow(true);
+      if (freshStatus === 'suspended') {
+        showToast('Votre accès SSH est suspendu par l’administrateur.');
+        return;
+      }
+      if (freshStatus !== 'active') {
+        showToast(`Compte en attente d’activation. Envoyez votre ID (${installationId}) à l’administrateur.`);
+        addLog(`En attente d’activation : ${installationId}`);
+        return;
+      }
     }
 
     if (isExpired) {
@@ -1805,31 +1912,104 @@ export default function App() {
                   <span className="text-[11px] font-mono text-pink-500 font-bold">v{APP_VERSION}</span>
                 </div>
 
-                <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-pink-50/70 dark:bg-[#0D0A11] border border-pink-200/70 dark:border-pink-900/35">
-                  <code className="font-mono text-base font-extrabold tracking-wider text-pink-600 dark:text-pink-400">
+                <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-pink-50/70 dark:bg-[#0D0A11] border border-pink-200/70 dark:border-pink-900/35">
+                  <code className="font-mono text-sm sm:text-base font-extrabold tracking-wider text-pink-600 dark:text-pink-400 break-all">
                     {installationId}
                   </code>
-                  <button
-                    onClick={copyAppId}
-                    className="min-h-[36px] px-3 rounded-lg bg-white dark:bg-[#1E1626] border border-pink-200 dark:border-pink-900/40 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-pink-500 transition-colors flex items-center gap-1.5"
-                  >
-                    {copiedId ? <Check size={14} className="text-emerald-500" /> : <Copy size={14} />}
-                    <span>{copiedId ? 'Copié' : 'Copier'}</span>
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => syncAccountNow(false)}
+                      disabled={syncingAccount}
+                      title="Vérifier l'activation maintenant"
+                      className="min-h-[34px] px-2.5 rounded-lg bg-pink-500/10 hover:bg-pink-500/20 border border-pink-500/30 text-xs font-semibold text-pink-600 dark:text-pink-400 transition-colors flex items-center gap-1.5 disabled:opacity-60"
+                    >
+                      <RefreshCw size={13} className={syncingAccount ? 'animate-spin' : ''} />
+                      <span>{syncingAccount ? 'Sync...' : 'Actualiser'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={copyAppId}
+                      className="min-h-[34px] px-2.5 rounded-lg bg-white dark:bg-[#1E1626] border border-pink-200 dark:border-pink-900/40 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-pink-500 transition-colors flex items-center gap-1.5"
+                    >
+                      {copiedId ? <Check size={13} className="text-emerald-500" /> : <Copy size={13} />}
+                      <span>{copiedId ? 'Copié' : 'Copier'}</span>
+                    </button>
+                  </div>
                 </div>
+
+                {editingDeviceId && (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const clean = deviceIdDraft.trim().toUpperCase();
+                      if (!isValidAppId(clean)) {
+                        setDeviceIdError('Format invalide. Ex: SHIFU-XXXX-XXXX');
+                        return;
+                      }
+                      setDeviceIdError('');
+                      localStorage.setItem('shifu_installation_id', clean);
+                      localStorage.removeItem('shifu_panel_rev');
+                      localStorage.removeItem('shifu_server_rev');
+                      localStorage.removeItem('shifu_saved_ssh_config');
+                      panelSyncStatusRef.current = 'waiting';
+                      setPanelSyncStatus('waiting');
+                      setConfig(null);
+                      setInstallationId(clean);
+                      setEditingDeviceId(false);
+                      setDeviceIdDraft('');
+                      syncAccountNow(false, clean);
+                    }}
+                    className="space-y-2 p-3 rounded-xl bg-slate-50 dark:bg-[#0D0A11] border border-pink-200/70 dark:border-pink-900/40"
+                  >
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={deviceIdDraft}
+                        onChange={(e) => {
+                          setDeviceIdDraft(e.target.value.toUpperCase());
+                          setDeviceIdError('');
+                        }}
+                        placeholder="SHIFU-XXXX-XXXX"
+                        className="flex-1 min-h-[36px] px-3 rounded-lg bg-white dark:bg-[#15101A] border border-pink-200 dark:border-pink-900/50 text-xs font-mono font-bold text-slate-900 dark:text-white focus:outline-none focus:border-pink-500"
+                      />
+                      <button
+                        type="submit"
+                        className="min-h-[36px] px-3 rounded-lg bg-pink-500 hover:bg-pink-600 text-white text-xs font-bold"
+                      >
+                        Appliquer
+                      </button>
+                    </div>
+                    {deviceIdError && <p className="text-[11px] text-rose-500 font-medium">{deviceIdError}</p>}
+                  </form>
+                )}
 
                 <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
                   Envoyez uniquement cet ID à l’administrateur. Dès qu’il active votre compte dans le Panel, votre configuration verrouillée est envoyée automatiquement ici — il suffit d’appuyer sur <strong>START</strong>.
                 </p>
 
-                <button
-                  type="button"
-                  onClick={() => setShowWelcomeModal(true)}
-                  className="text-[11px] font-semibold text-pink-600 dark:text-pink-400 hover:underline inline-flex items-center gap-1"
-                >
-                  <Info size={12} />
-                  <span>Voir le guide de bienvenue & d’activation</span>
-                </button>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowWelcomeModal(true)}
+                    className="text-[11px] font-semibold text-pink-600 dark:text-pink-400 hover:underline inline-flex items-center gap-1"
+                  >
+                    <Info size={12} />
+                    <span>Guide d’activation</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingDeviceId((v) => !v);
+                      setDeviceIdDraft(installationId);
+                      setDeviceIdError('');
+                    }}
+                    className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 hover:text-pink-500 inline-flex items-center gap-1"
+                  >
+                    <span>{editingDeviceId ? 'Annuler' : 'Lier un autre ID'}</span>
+                  </button>
+                </div>
               </section>
 
               {/* SUBSCRIPTION & DATA CARD */}
