@@ -2323,6 +2323,11 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       String? expireDate;
       int? quotaBytes;
       bool locked = true;
+      String protocol = 'SSH-PAYLOAD';
+      String? slowNs;
+      String? slowPubkey;
+      String slowResolver = kDefaultSlowDnsResolver;
+      int slowSshPort = kDefaultSlowDnsSshPort;
 
       // shifu://config/ / xbtunnel:// / orange://  base64 JSON
       final prefixes = [
@@ -2338,6 +2343,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           break;
         }
       }
+      Map<String, dynamic>? parsedMap;
       if (b64 != null) {
         var clean = b64
             .replaceFirst(RegExp(r'^(XB_|ORANGE_|TOM_)'), '')
@@ -2345,21 +2351,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             .replaceAll('_', '/');
         while (clean.length % 4 != 0) clean += '=';
         final jsonStr = utf8.decode(base64.decode(clean));
-        final parsed = json.decode(jsonStr) as Map<String, dynamic>;
-        locked = parsed['locked'] != false;
-        remark = (parsed['remark'] ?? parsed['name'] ?? 'SHIFU VPN').toString();
-        if (parsed['sshHost'] != null) host = parsed['sshHost'].toString();
-        if (parsed['sshPort'] != null) port = int.tryParse('${parsed['sshPort']}') ?? port;
-        if (parsed['udpgwPort'] != null) udpgw = int.tryParse('${parsed['udpgwPort']}') ?? udpgw;
-        if (parsed['sshUser'] != null) user = parsed['sshUser'].toString();
-        if (parsed['sshPass'] != null) pass = parsed['sshPass'].toString();
-        if (parsed['payload'] != null) payload = parsed['payload'].toString();
-        if (parsed['limit'] != null) limit = int.tryParse('${parsed['limit']}') ?? limit;
-        if (parsed['expire_date'] != null) expireDate = parsed['expire_date'].toString();
-        if (parsed['dataQuotaBytes'] != null) {
-          final q = int.tryParse('${parsed['dataQuotaBytes']}');
-          if (q != null && q > 0) quotaBytes = q;
-        }
+        parsedMap = json.decode(jsonStr) as Map<String, dynamic>;
       } else if (trimmed.startsWith('ssh://')) {
         // ssh://user:pass@host:port?udpgw=7300&payload=...#remark
         final uri = Uri.parse(trimmed);
@@ -2373,17 +2365,43 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         locked = true;
       } else {
         // Try plain JSON
-        final parsed = json.decode(trimmed) as Map<String, dynamic>;
-        remark = (parsed['remark'] ?? parsed['name'] ?? 'SHIFU VPN').toString();
-        host = (parsed['sshHost'] ?? parsed['host'])?.toString();
-        port = int.tryParse('${parsed['sshPort'] ?? parsed['port'] ?? port}') ?? port;
-        udpgw = int.tryParse('${parsed['udpgwPort'] ?? udpgw}') ?? udpgw;
-        user = (parsed['sshUser'] ?? parsed['user'])?.toString();
-        pass = (parsed['sshPass'] ?? parsed['pass'])?.toString();
-        payload = (parsed['payload'])?.toString() ?? kDefaultPayload;
-        limit = int.tryParse('${parsed['limit'] ?? limit}') ?? limit;
-        expireDate = parsed['expire_date']?.toString();
+        parsedMap = json.decode(trimmed) as Map<String, dynamic>;
+      }
+
+      if (parsedMap != null) {
+        final parsed = parsedMap;
         locked = parsed['locked'] != false;
+        remark = (parsed['remark'] ?? parsed['name'] ?? 'SHIFU VPN').toString();
+        if (parsed['sshHost'] != null) host = parsed['sshHost'].toString();
+        if (parsed['host'] != null && (host == null || host!.isEmpty)) {
+          host = parsed['host'].toString();
+        }
+        if (parsed['sshPort'] != null) port = int.tryParse('${parsed['sshPort']}') ?? port;
+        if (parsed['port'] != null) port = int.tryParse('${parsed['port']}') ?? port;
+        if (parsed['udpgwPort'] != null) udpgw = int.tryParse('${parsed['udpgwPort']}') ?? udpgw;
+        if (parsed['sshUser'] != null) user = parsed['sshUser'].toString();
+        if (parsed['user'] != null && (user == null || user!.isEmpty)) {
+          user = parsed['user'].toString();
+        }
+        if (parsed['sshPass'] != null) pass = parsed['sshPass'].toString();
+        if (parsed['pass'] != null && (pass == null || pass!.isEmpty)) {
+          pass = parsed['pass'].toString();
+        }
+        if (parsed['payload'] != null) payload = parsed['payload'].toString();
+        if (parsed['limit'] != null) limit = int.tryParse('${parsed['limit']}') ?? limit;
+        if (parsed['expire_date'] != null) expireDate = parsed['expire_date'].toString();
+        if (parsed['dataQuotaBytes'] != null) {
+          final q = int.tryParse('${parsed['dataQuotaBytes']}');
+          if (q != null && q > 0) quotaBytes = q;
+        }
+        final pRaw = (parsed['protocol'] ?? '').toString().toUpperCase();
+        if (pRaw.contains('SLOW')) protocol = 'SLOWDNS';
+        slowNs = (parsed['slowDnsNameserver'] ?? parsed['nameserver'] ?? '').toString();
+        slowPubkey = (parsed['slowDnsPubkey'] ?? parsed['pubkey'] ?? '').toString();
+        final res = (parsed['slowDnsResolver'] ?? parsed['resolver'] ?? '').toString();
+        if (res.isNotEmpty) slowResolver = res;
+        slowSshPort = int.tryParse('${parsed['slowDnsSshPort'] ?? parsed['sshPort'] ?? slowSshPort}') ??
+            slowSshPort;
       }
 
       if (host == null || host.isEmpty || user == null || pass == null) {
@@ -2391,6 +2409,47 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       }
       payload ??= kDefaultPayload;
       remark ??= 'SHIFU VPN';
+
+      // SlowDNS : enregistrer la config dnstt + basculer le mode
+      if (protocol == 'SLOWDNS' &&
+          slowNs != null &&
+          slowNs!.trim().isNotEmpty &&
+          slowPubkey != null &&
+          slowPubkey!.trim().isNotEmpty) {
+        final p = await SharedPreferences.getInstance();
+        await p.setString('vpn_mode', kModeSlowDns);
+        await p.setString('slowdns_host', host);
+        await p.setString('slowdns_ns', slowNs!.trim());
+        await p.setString('slowdns_pubkey', slowPubkey!.trim());
+        await p.setString('slowdns_resolver', slowResolver);
+        await p.setString('slowdns_user', user);
+        await p.setString('slowdns_pass', pass);
+        await p.setInt('slowdns_ssh_port', slowSshPort);
+        if (mounted) {
+          setState(() {
+            modeSelectionne = kModeSlowDns;
+            _slowDnsHostCtrl.text = host!;
+            _slowDnsNsCtrl.text = slowNs!.trim();
+            _slowDnsPubKeyCtrl.text = slowPubkey!.trim();
+            _slowDnsResolverCtrl.text = slowResolver;
+            _slowDnsUserCtrl.text = user!;
+            _slowDnsPassCtrl.text = pass!;
+            _slowDnsSshPortCtrl.text = slowSshPort.toString();
+            sshRemark = remark!;
+            isLocked = locked;
+            hasConfig = true;
+            if (quotaBytes != null && quotaBytes! > 0) {
+              dataQuotaBytes = quotaBytes;
+            }
+            if (expireDate != null && expireDate!.isNotEmpty) {
+              lockedExpireDate = DateTime.tryParse(expireDate!);
+            }
+          });
+        }
+        addLog("Token SlowDNS importé (NS=${slowNs!.trim()})");
+        if (mounted) showSnack(t("token_ok"), green);
+        return true;
+      }
 
       await _saveSshProfileToPrefs(
         remark: remark,
@@ -2409,6 +2468,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
       if (mounted) {
         setState(() {
+          modeSelectionne = kModeAutoConfig;
           sshRemark = remark!;
           sshHost = host!;
           sshPort = port;
@@ -2835,6 +2895,13 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       final remoteServerRevRaw = _fsInt(fields, 'serverRevision');
       final remoteServerRev = remoteServerRevRaw > 0 ? remoteServerRevRaw : 1;
       final remoteServerNotice = _fsString(fields, 'serverNotice').trim();
+      final remoteProtocol = _fsString(fields, 'protocol').trim().toUpperCase();
+      final remoteSlowNs = _fsString(fields, 'slowDnsNameserver').trim();
+      final remoteSlowPubkey = _fsString(fields, 'slowDnsPubkey').trim();
+      final remoteSlowResolver = _fsString(fields, 'slowDnsResolver').trim();
+      final remoteSlowSshPort = _fsInt(fields, 'slowDnsSshPort');
+      final isSlowDnsProtocol =
+          remoteProtocol.contains('SLOW') && remoteSlowNs.isNotEmpty && remoteSlowPubkey.isNotEmpty;
 
       if (status == 'suspended') {
         final alreadySuspended = _isPanelSuspended;
@@ -2926,7 +2993,60 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           : "uk_panel_$installationId";
       await _loadConsumedBytes(effectiveUsageKey);
 
-      // Toujours verrouillé (locked: true)
+      // Protocole SlowDNS provisionné par le Panel Admin
+      if (isSlowDnsProtocol) {
+        final slowPort =
+            remoteSlowSshPort > 0 ? remoteSlowSshPort : kDefaultSlowDnsSshPort;
+        final resolver = remoteSlowResolver.isNotEmpty
+            ? remoteSlowResolver
+            : kDefaultSlowDnsResolver;
+        await p.setString('vpn_mode', kModeSlowDns);
+        await p.setString('slowdns_host', remoteHost);
+        await p.setString('slowdns_ns', remoteSlowNs);
+        await p.setString('slowdns_pubkey', remoteSlowPubkey);
+        await p.setString('slowdns_resolver', resolver);
+        await p.setString('slowdns_user', remoteUser);
+        await p.setString('slowdns_pass', remotePass);
+        await p.setInt('slowdns_ssh_port', slowPort);
+        await p.setBool('ssh_has_config', true);
+        if (quotaBytes > 0) {
+          await p.setInt('data_quota_bytes', quotaBytes);
+        } else {
+          await p.remove('data_quota_bytes');
+        }
+        if (parsedExpire != null) {
+          await p.setString('ssh_expire_date', parsedExpire.toIso8601String());
+        }
+        if (mounted) {
+          setState(() {
+            modeSelectionne = kModeSlowDns;
+            _slowDnsHostCtrl.text = remoteHost;
+            _slowDnsNsCtrl.text = remoteSlowNs;
+            _slowDnsPubKeyCtrl.text = remoteSlowPubkey;
+            _slowDnsResolverCtrl.text = resolver;
+            _slowDnsUserCtrl.text = remoteUser;
+            _slowDnsPassCtrl.text = remotePass;
+            _slowDnsSshPortCtrl.text = slowPort.toString();
+            sshRemark = effectiveRemark;
+            profileName = clientName.isNotEmpty ? clientName : effectiveRemark;
+            hasConfig = true;
+            isLocked = true;
+            lockedExpireDate = parsedExpire;
+            dataQuotaBytes = quotaBytes > 0 ? quotaBytes : null;
+            serverRevision = remoteServerRev;
+            if (remoteServerNotice.isNotEmpty) lastServerNotice = remoteServerNotice;
+            if (!estConnecte && !enCours) statut = "DÉCONNECTÉ";
+          });
+        }
+        addLog(
+            "Panel → SlowDNS activé (NS=$remoteSlowNs • $remoteHost:$slowPort)");
+        if (manual && mounted) {
+          showSnack("Config SlowDNS reçue du Panel Admin.", green);
+        }
+        return;
+      }
+
+      // Toujours verrouillé (locked: true) — protocole SSH-Payload
       await _saveSshProfileToPrefs(
         remark: effectiveRemark,
         host: remoteHost,
