@@ -61,7 +61,7 @@ import {
   formatDarkTunnelString,
   isValidAppId,
   parseDarkTunnelLine,
-} from '../utils/ssh';
+} from '../utiles/ssh';
 
 export type VpnProtocol = 'SSH-PAYLOAD' | 'SLOWDNS';
 
