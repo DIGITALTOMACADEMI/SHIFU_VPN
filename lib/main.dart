@@ -46,8 +46,8 @@ const Map<String, Map<String, String>> kLang = {
     "vpn_active": "VPN ACTIF",
     "my_id": "Mon ID",
     "copy_id": "Copiez cet ID et envoyez-le pour activer votre accès",
-    "quota_unlimited": "QUOTAS : ILLIMITÉ",
-    "quota_label": "QUOTAS",
+    "quota_unlimited": "QUOTA : ILLIMITÉ",
+    "quota_label": "QUOTA",
     "send_id_activate": "Envoyez votre ID pour activer",
     "refresh_account": "Actualiser mon compte",
     "whatsapp_group": "Groupe WhatsApp",
@@ -65,6 +65,28 @@ const Map<String, Map<String, String>> kLang = {
     "hotspot_active": "Hotspot Actif",
     "share_vpn": "Partager VPN",
     "swipe_logs": "Balayez vers la gauche pour voir les logs en direct",
+    "info": "Info",
+    "protected_vpn_active": "Protégé • VPN Actif",
+    "account_suspended": "Compte suspendu",
+    "ready_to_start": "Prêt à démarrer",
+    "waiting_activation": "En attente d'activation",
+    "send_id_to_activate": "Envoyez votre ID ({id}) pour activer",
+    "press_start_to_connect": "Appuyez sur START pour vous connecter",
+    "tunnel_active": "Tunnel actif",
+    "connecting_server": "Connexion au serveur...",
+    "graph_will_appear": "Le graphique s'affichera dès la connexion",
+    "quota_exhausted": "QUOTA ÉPUISÉ",
+    "quota_remaining": "Quota restant",
+    "powered_by": "powered :@SHIFU_VPN2",
+    "version_label": "SHIFU VPN v1.0.0",
+    "reset_confirm_title": "Réinitialiser SHIFU VPN ?",
+    "reset_confirm_body": "Toutes les données locales seront effacées.",
+    "tooltip_settings": "Paramètres",
+    "upload": "Upload",
+    "download": "Download",
+    "suspended": "SUSPENDU",
+    "expired": "EXPIRÉ",
+    "permission_denied": "PERMISSION REFUSÉE",
   },
   "en": {
     "app_name": "SHIFU VPN",
@@ -112,8 +134,31 @@ const Map<String, Map<String, String>> kLang = {
     "hotspot_active": "Hotspot Active",
     "share_vpn": "Share VPN",
     "swipe_logs": "Swipe left to see live logs",
+    "info": "Info",
+    "protected_vpn_active": "Protected • VPN Active",
+    "account_suspended": "Account suspended",
+    "ready_to_start": "Ready to start",
+    "waiting_activation": "Waiting for activation",
+    "send_id_to_activate": "Send your ID ({id}) to activate",
+    "press_start_to_connect": "Tap START to connect",
+    "tunnel_active": "Tunnel active",
+    "connecting_server": "Connecting to server...",
+    "graph_will_appear": "The graph will appear once connected",
+    "quota_exhausted": "QUOTA EXHAUSTED",
+    "quota_remaining": "Quota remaining",
+    "powered_by": "powered :@SHIFU_VPN2",
+    "version_label": "SHIFU VPN v1.0.0",
+    "reset_confirm_title": "Reset SHIFU VPN?",
+    "reset_confirm_body": "All local data will be erased.",
+    "tooltip_settings": "Settings",
+    "upload": "Upload",
+    "download": "Download",
+    "suspended": "SUSPENDED",
+    "expired": "EXPIRED",
+    "permission_denied": "PERMISSION DENIED",
   },
 };
+
 
 const List<Map<String, dynamic>> kThemePresets = [
   {"id": "rose", "name": "Rose", "accent": 0xFFEC4899, "dark": 0xFFBE185D, "bg": 0xFFFDF7FA, "border": 0xFFFBCFE8, "surface": 0xFFFCE7F3},
@@ -2032,10 +2077,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             currentDownSpeed = downKb;
 
             if (statut != "CONNECTÉ") {
-              final modeTag = modeSelectionne == kModeSlowDns
-                  ? "SlowDNS"
-                  : "SSH - Payload";
-              addLog("→ Tunnel SHIFU VPN ($modeTag) établi avec succès");
+              addLog("→ Tunnel SHIFU VPN établi avec succès");
               statut = "CONNECTÉ";
               estConnecte = true;
               enCours = false;
@@ -2044,9 +2086,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               _pulseController.repeat(reverse: true);
               _rotateController.stop();
               showSnack(
-                modeSelectionne == kModeSlowDns
-                    ? "SHIFU VPN SlowDNS connecté 🛡️"
-                    : "SHIFU VPN connecté ($sshRemark) 🛡️",
+                "SHIFU VPN connecté 🛡️",
                 greenDark,
               );
               _startTrafficUiTimer();
@@ -2861,9 +2901,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         }
         if (manual && mounted) {
           showSnack(
-              "En attente d'activation. Envoyez votre ID ($installationId) à l'administrateur.",
+              t("send_id_to_activate").replaceAll("{id}", installationId),
               roseAccent);
         }
+
         return;
       }
 
@@ -3428,7 +3469,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                 const ShifuShield(size: 56, isGlowing: true),
                 const SizedBox(height: 14),
                 Text(
-                  "SHIFU VPN Pro",
+                  "SHIFU VPN",
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 20,
@@ -3438,7 +3479,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  "Mode Exclusif SSH - Payload • @SHIFU_VPN2",
+                  t("powered_by"),
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 12,
@@ -3447,6 +3488,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                   ),
                 ),
                 const SizedBox(height: 16),
+
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(14),
@@ -3458,7 +3500,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        "Fonctionnement automatique",
+                        appLang == "en" ? "How it works" : "Fonctionnement automatique",
                         style: TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w800,
@@ -3467,22 +3509,29 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        "1. Copiez votre ID unique ($installationId) et envoyez-le à l'administrateur.",
+                        appLang == "en"
+                            ? "1. Copy your unique ID ($installationId) and send it to the administrator."
+                            : "1. Copiez votre ID unique ($installationId) et envoyez-le à l'administrateur.",
                         style:
                             TextStyle(fontSize: 12, height: 1.4, color: text2),
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        "2. Votre configuration verrouillée est reçue automatiquement (serveur mis à jour en temps réel).",
+                        appLang == "en"
+                            ? "2. Your locked configuration is received automatically (server updated in real time)."
+                            : "2. Votre configuration verrouillée est reçue automatiquement (serveur mis à jour en temps réel).",
                         style:
                             TextStyle(fontSize: 12, height: 1.4, color: text2),
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        "3. Appuyez simplement sur START pour activer le tunnel VPN.",
+                        appLang == "en"
+                            ? "3. Simply press START to activate the VPN tunnel."
+                            : "3. Appuyez simplement sur START pour activer le tunnel VPN.",
                         style:
                             TextStyle(fontSize: 12, height: 1.4, color: text2),
                       ),
+
                     ],
                   ),
                 ),
@@ -3627,7 +3676,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               const ShifuShield(size: 58, isGlowing: true),
               const SizedBox(height: 12),
               Text(
-                "SHIFU VPN Pro",
+                "SHIFU VPN",
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 20,
@@ -3637,7 +3686,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               ),
               const SizedBox(height: 4),
               Text(
-                "Version 3.0.0 • VPN Professionnel Chiffré",
+                "Version 1.0.0",
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 11.5,
@@ -3936,15 +3985,16 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   }
 
   Future<void> initCore() async {
-    addLog("Initialisation SHIFU VPN Core (SSH - Payload + TUN)...");
+    addLog("Initialisation SHIFU VPN Core...");
     await v2ray.initializeV2Ray();
     try {
       final v = await v2ray.getCoreVersion();
-      addLog("Noyau TUN opérationnel (v$v) • Mode exclusif SSH - Payload");
+      addLog("Noyau TUN opérationnel (v$v)");
     } catch (e) {
       addLog("Core: $e");
     }
   }
+
 
   Future<void> _saveSshProfileToPrefs({
     required String remark,
@@ -4522,16 +4572,16 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       builder: (ctx) => AlertDialog(
         backgroundColor: card,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        title: Text("Réinitialiser SHIFU VPN ?",
+        title: Text(t("reset_confirm_title"),
             style: TextStyle(color: text, fontWeight: FontWeight.w700)),
         content: Text(
-          "Supprime les statistiques et le cache local tout en conservant votre ID ($installationId).",
+          t("reset_confirm_body"),
           style: TextStyle(color: text2, height: 1.4),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: Text("Annuler", style: TextStyle(color: text2)),
+            child: Text(t("cancel"), style: TextStyle(color: text2)),
           ),
           ElevatedButton(
             onPressed: () => Navigator.pop(ctx, true),
@@ -4539,9 +4589,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               backgroundColor: red,
               foregroundColor: Colors.white,
             ),
-            child: const Text("Réinitialiser"),
+            child: Text(t("reset")),
           ),
         ],
+
       ),
     );
     if (confirm != true) return;
@@ -4619,12 +4670,13 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                   elevation: 4,
                   icon: const Icon(Icons.wifi_tethering_rounded, size: 20),
                   label: Text(
-                    isHotspotActive ? "Hotspot Actif" : "Partager VPN",
+                    isHotspotActive ? t("hotspot_active") : t("share_vpn"),
                     style: const TextStyle(
                       fontWeight: FontWeight.w800,
                       fontSize: 12.5,
                     ),
                   ),
+
                 );
               },
             )
@@ -4710,13 +4762,14 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                 Icon(Icons.swipe_left_rounded, size: 15, color: text3),
                 const SizedBox(width: 6),
                 Text(
-                  "Balayez vers la gauche pour voir les logs en direct",
+                  t("swipe_logs"),
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w600,
                     color: text3,
                   ),
                 ),
+
               ],
             ),
             const SizedBox(height: 18),
@@ -4891,7 +4944,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                 Icon(Icons.info_outline_rounded, color: roseAccent, size: 18),
                 const SizedBox(width: 4),
                 Text(
-                  "Info",
+                  t("info"),
                   style: TextStyle(
                     color: roseAccent,
                     fontSize: 11.5,
@@ -4957,17 +5010,17 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                   Expanded(
                     child: Text(
                       estConnecte
-                          ? "Protégé • VPN Actif"
+                          ? t("protected_vpn_active")
                           : enCours
                               ? (_reconnectAttempts > 1
-                                  ? "Connecting (#$_reconnectAttempts)..."
-                                  : "Connecting...")
+                                  ? "${t("connecting")} (#$_reconnectAttempts)"
+                                  : t("connecting"))
                               : _isPanelSuspended
-                                  ? "Compte suspendu"
+                                  ? t("account_suspended")
                                   : (!hasConfig &&
                                           modeSelectionne == kModeAutoConfig)
-                                      ? "En attente d'activation"
-                                      : "Prêt à démarrer",
+                                      ? t("waiting_activation")
+                                      : t("ready_to_start"),
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 11,
@@ -4983,7 +5036,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         ),
         IconButton(
           icon: Icon(Icons.settings_rounded, color: text2, size: 21),
-          tooltip: "Paramètres",
+          tooltip: t("tooltip_settings"),
           onPressed: () async {
             await Navigator.push(
               context,
@@ -5355,7 +5408,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    "Configuration SlowDNS",
+                    appLang == "en" ? "Advanced configuration" : "Configuration avancée",
                     style: TextStyle(
                       color: text,
                       fontSize: 13,
@@ -5365,8 +5418,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                   const SizedBox(height: 2),
                   Text(
                     configured
-                        ? "NS: ${_slowDnsNsCtrl.text.trim()} • Resolver: ${_slowDnsResolverCtrl.text.trim()}"
-                        : "Touchez ici pour configurer SlowDNS (page dédiée)",
+                        ? (appLang == "en" ? "Configured" : "Configuré")
+                        : (appLang == "en" ? "Tap to configure" : "Touchez ici pour configurer"),
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: configured ? greenDark : text2,
@@ -5374,6 +5427,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                       fontWeight: FontWeight.w600,
                     ),
                   ),
+
                 ],
               ),
             ),
@@ -5384,14 +5438,15 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                 color: roseAccent,
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: const Text(
-                "Configurer",
-                style: TextStyle(
+              child: Text(
+                appLang == "en" ? "Configure" : "Configurer",
+                style: const TextStyle(
                   color: Colors.white,
                   fontSize: 11.5,
                   fontWeight: FontWeight.w800,
                 ),
               ),
+
             ),
           ],
         ),
@@ -5429,15 +5484,15 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     final Color ringColor =
         estConnecte ? green : (enCours ? roseAccent : border);
     final String startLabel = estConnecte
-        ? "ARRÊTER"
+        ? t("stop")
         : enCours
-            ? "CONNECTING..."
-            : "START";
+            ? t("connecting")
+            : t("start");
     final String statusPill = estConnecte
-        ? "VPN ACTIF"
+        ? t("vpn_active")
         : enCours
-            ? "CONNEXION..."
-            : "APPUYEZ POUR DÉMARRER";
+            ? t("connecting")
+            : t("press_start");
 
     return Column(
       children: [
@@ -5750,23 +5805,15 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           ),
           textAlign: TextAlign.center,
           child: Text(
-            modeSelectionne == kModeSlowDns
-                ? (estConnecte
-                    ? "Tunnel SlowDNS actif (${_slowDnsNsCtrl.text.trim()})"
-                    : enCours
-                        ? (_reconnectAttempts > 1
-                            ? "Connecting SlowDNS (tentative #$_reconnectAttempts)..."
-                            : "Connecting SlowDNS (dnstt-client + SSH)...")
-                        : "Appuyez sur START pour lancer SlowDNS")
-                : (estConnecte
-                    ? "Tunnel actif ($sshRemark • Serveur #$serverRevision)"
-                    : enCours
-                        ? (_reconnectAttempts > 1
-                            ? "Connecting (tentative #$_reconnectAttempts)..."
-                            : "Connecting au serveur #$serverRevision...")
-                        : hasConfig
-                            ? "Appuyez sur START pour vous connecter ($sshRemark)"
-                            : "Envoyez votre ID ($installationId) pour activer"),
+            estConnecte
+                ? t("tunnel_active")
+                : enCours
+                    ? (_reconnectAttempts > 1
+                        ? "${t("connecting")} (#$_reconnectAttempts)"
+                        : t("connecting_server"))
+                    : hasConfig
+                        ? t("press_start_to_connect")
+                        : t("send_id_to_activate").replaceAll("{id}", installationId),
             textAlign: TextAlign.center,
           ),
         ),
@@ -5818,13 +5865,14 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  isQuotaExhausted ? "QUOTA ÉPUISÉ" : "Quota restant",
+                  isQuotaExhausted ? t("quota_exhausted") : t("quota_remaining"),
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
                     color: isQuotaExhausted ? red : text2,
                   ),
                 ),
+
                 Text(
                   "${formatBytes(consumedBytes)} / ${formatBytes(dataQuotaBytes!)}",
                   style: TextStyle(
@@ -5881,20 +5929,22 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               children: [
                 Container(width: 10, height: 3, color: roseAccent),
                 const SizedBox(width: 4),
-                Text("Upload", style: TextStyle(fontSize: 9.5, color: text3)),
+                Text(t("upload"), style: TextStyle(fontSize: 9.5, color: text3)),
                 const SizedBox(width: 14),
                 Container(width: 10, height: 3, color: green),
                 const SizedBox(width: 4),
-                Text("Download", style: TextStyle(fontSize: 9.5, color: text3)),
+                Text(t("download"), style: TextStyle(fontSize: 9.5, color: text3)),
+
               ],
             ),
           ] else ...[
             Center(
               child: Text(
-                "Le graphique s'affichera dès l'ouverture du tunnel SSH",
+                t("graph_will_appear"),
                 style: TextStyle(fontSize: 11, color: text3),
               ),
             ),
+
           ],
         ],
       ),
@@ -5912,7 +5962,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             const ShifuShield(size: 14),
             const SizedBox(width: 6),
             Text(
-              "powered :@SHIFU_VPN2",
+              t("powered_by"),
               style: TextStyle(
                 color: roseAccent,
                 fontSize: 11.5,
@@ -5924,7 +5974,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         ),
         const SizedBox(height: 4),
         Text(
-          "SHIFU VPN Pro v3.0.0  •  Mode ${modeSelectionne == kModeSlowDns ? 'SlowDNS (dnstt-client)' : 'SSH - Payload'}",
+          t("version_label"),
           style: TextStyle(
             color: text3,
             fontSize: 10,
@@ -5935,6 +5985,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     );
   }
 }
+
 
 // ========== PARAMÈTRES (SETTINGS) ==========
 
@@ -5993,22 +6044,35 @@ class _SettingsPageState extends State<SettingsPage> {
   Color get border => const Color(0xFFFBCFE8);
   Color get roseAccent => const Color(0xFFEC4899);
 
+  String _lang = "fr";
+
+  @override
+  void initState() {
+    super.initState();
+    SharedPreferences.getInstance().then((p) {
+      final saved = p.getString('appLang') ?? "fr";
+      if (mounted) setState(() => _lang = (saved == "en") ? "en" : "fr");
+    });
+  }
+
+  String t(String key) => kLang[_lang]?[key] ?? kLang["fr"]![key] ?? key;
+
   Future<void> _clearAll() async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: card,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        title: Text("Réinitialiser SHIFU VPN ?",
+        title: Text(t("reset_confirm_title"),
             style: TextStyle(color: text, fontWeight: FontWeight.w700)),
         content: Text(
-          "Supprime la configuration, les statistiques et les quotas consommés.",
+          t("reset_confirm_body"),
           style: TextStyle(color: text2, height: 1.4),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: Text("Annuler", style: TextStyle(color: text2)),
+            child: Text(t("cancel"), style: TextStyle(color: text2)),
           ),
           ElevatedButton(
             onPressed: () => Navigator.pop(ctx, true),
@@ -6016,9 +6080,10 @@ class _SettingsPageState extends State<SettingsPage> {
               backgroundColor: const Color(0xFFF43F5E),
               foregroundColor: Colors.white,
             ),
-            child: const Text("Tout réinitialiser"),
+            child: Text(t("reset")),
           ),
         ],
+
       ),
     );
     if (ok == true) {
@@ -6042,9 +6107,10 @@ class _SettingsPageState extends State<SettingsPage> {
       backgroundColor: bg,
       appBar: AppBar(
         title: Text(
-          "Paramètres SHIFU VPN",
+          "${t("settings")} SHIFU VPN",
           style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: text),
         ),
+
         backgroundColor: Colors.transparent,
         elevation: 0,
         iconTheme: IconThemeData(color: text),
@@ -6113,19 +6179,20 @@ class _SettingsPageState extends State<SettingsPage> {
                 const ShifuShield(size: 24),
                 const SizedBox(height: 6),
                 Text(
-                  "SHIFU VPN Pro v3.0.0",
+                  t("version_label"),
                   style: TextStyle(
                       color: text, fontWeight: FontWeight.w700, fontSize: 13),
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  "powered :@SHIFU_VPN2",
+                  t("powered_by"),
                   style: TextStyle(
                     color: roseAccent,
                     fontWeight: FontWeight.w800,
                     fontSize: 11.5,
                   ),
                 ),
+
               ],
             ),
           ),
