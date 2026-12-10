@@ -538,6 +538,23 @@ class _SocketStreamReader {
     return _buffer.isNotEmpty;
   }
 
+  /// Attend l'arrivée d'un NOUVEAU paquet (même si le buffer contient déjà des octets).
+  /// Indispensable quand le buffer contient une réponse partielle : waitForData()
+  /// retournerait immédiatement true et la boucle tournerait à vide (gel de l'app).
+  Future<bool> waitForMoreData(
+      {Duration timeout = const Duration(seconds: 12)}) async {
+    if (_done) return false;
+    final c = Completer<void>();
+    _notify = c;
+    try {
+      await c.future.timeout(timeout);
+    } catch (_) {
+      if (identical(_notify, c)) _notify = null;
+      return false;
+    }
+    return !_done || _buffer.isNotEmpty;
+  }
+
   List<int> get buffer => _buffer;
   bool get isDone => _done;
 
@@ -548,7 +565,7 @@ class _SocketStreamReader {
       if (_done) return null;
       final remaining = deadline.difference(DateTime.now());
       if (remaining.isNegative) return null;
-      final got = await waitForData(timeout: remaining);
+      final got = await waitForMoreData(timeout: remaining);
       if (!got && _buffer.length < count) return null;
     }
     final out = Uint8List.fromList(_buffer.sublist(0, count));
@@ -606,6 +623,12 @@ class SshPayloadTunnelService {
   int? localSocksPort;
   bool _loggedUdpFallback = false;
   bool _manualStop = false;
+  final Set<Socket> _activeSockets = <Socket>{};
+
+  void _track(Socket s) {
+    _activeSockets.add(s);
+    s.done.whenComplete(() => _activeSockets.remove(s)).catchError((_) {});
+  }
 
   bool get isRunning => _sshClient != null && localSocksPort != null;
 
@@ -654,6 +677,34 @@ class SshPayloadTunnelService {
     required Function(String) onLog,
     VoidCallback? onTunnelDropped,
   }) async {
+    try {
+      return await _startInternal(
+        sshHost: sshHost,
+        sshPort: sshPort,
+        udpgwPort: udpgwPort,
+        sshUser: sshUser,
+        sshPass: sshPass,
+        payload: payload,
+        onLog: onLog,
+        onTunnelDropped: onTunnelDropped,
+      );
+    } catch (_) {
+      // Échec (timeout, mauvais mot de passe...) : libérer pont, SSH et SOCKS
+      await stop();
+      rethrow;
+    }
+  }
+
+  Future<int> _startInternal({
+    required String sshHost,
+    required int sshPort,
+    required int udpgwPort,
+    required String sshUser,
+    required String sshPass,
+    required String payload,
+    required Function(String) onLog,
+    VoidCallback? onTunnelDropped,
+  }) async {
     await stop();
     _manualStop = false;
     _loggedUdpFallback = false;
@@ -661,10 +712,11 @@ class SshPayloadTunnelService {
     // 1. Démarrer le pont TCP local qui injecte le Payload HTTP/WS avant le handshake SSH
     _bridgeServer = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
     final bridgePort = _bridgeServer!.port;
-    onLog("Dark Tunnel : $sshHost:$sshPort@$sshUser:$sshPass");
+    onLog("Dark Tunnel : $sshHost:$sshPort@$sshUser:${'*' * (sshPass.isEmpty ? 0 : 6)}");
     onLog("Pont HTTP-Payload prêt sur 127.0.0.1:$bridgePort");
 
     _bridgeServer!.listen((Socket localClient) {
+      _track(localClient);
       _handleBridgeConnection(
         localClient: localClient,
         sshHost: sshHost,
@@ -712,6 +764,7 @@ class SshPayloadTunnelService {
         "Proxy SOCKS5 actif sur 127.0.0.1:$localSocksPort (UDPGW:${udpgwPort > 0 ? udpgwPort : 'DNS-TCP'})");
 
     _socksServer!.listen((Socket clientSock) {
+      _track(clientSock);
       _handleSocks5Client(clientSock, udpgwPort, onLog);
     });
 
@@ -813,6 +866,7 @@ class SshPayloadTunnelService {
         sshPort,
         timeout: const Duration(seconds: 12),
       );
+      _track(remoteSocket);
       try {
         remoteSocket.setOption(SocketOption.tcpNoDelay, true);
       } catch (_) {}
@@ -921,7 +975,7 @@ class SshPayloadTunnelService {
 
             if (contentLen > 0 && contentLen <= 65536) {
               while (buf.length < contentLen && DateTime.now().isBefore(deadline)) {
-                final gotBody = await remoteReader.waitForData(
+                final gotBody = await remoteReader.waitForMoreData(
                   timeout: const Duration(milliseconds: 1200),
                 );
                 if (!gotBody) break;
@@ -942,7 +996,7 @@ class SshPayloadTunnelService {
                   buf.removeRange(0, chunkEnd + 5);
                   break;
                 }
-                final gotMore = await remoteReader.waitForData(
+                final gotMore = await remoteReader.waitForMoreData(
                   timeout: const Duration(milliseconds: 300),
                 );
                 if (!gotMore) break;
@@ -965,7 +1019,7 @@ class SshPayloadTunnelService {
               }
             }
           } else {
-            final gotMore = await remoteReader.waitForData(
+            final gotMore = await remoteReader.waitForMoreData(
               timeout: const Duration(milliseconds: 600),
             );
             if (!gotMore) {
@@ -1620,6 +1674,33 @@ class SshPayloadTunnelService {
     required Function(String) onLog,
     VoidCallback? onTunnelDropped,
   }) async {
+    try {
+      return await _startSlowDnsInternal(
+        localTunnelHost: localTunnelHost,
+        localTunnelPort: localTunnelPort,
+        remoteSshPort: remoteSshPort,
+        udpgwPort: udpgwPort,
+        sshUser: sshUser,
+        sshPass: sshPass,
+        onLog: onLog,
+        onTunnelDropped: onTunnelDropped,
+      );
+    } catch (_) {
+      await stop();
+      rethrow;
+    }
+  }
+
+  Future<int> _startSlowDnsInternal({
+    required String localTunnelHost,
+    required int localTunnelPort,
+    required int remoteSshPort,
+    required int udpgwPort,
+    required String sshUser,
+    required String sshPass,
+    required Function(String) onLog,
+    VoidCallback? onTunnelDropped,
+  }) async {
     await stop();
     _manualStop = false;
     _loggedUdpFallback = false;
@@ -1661,6 +1742,7 @@ class SshPayloadTunnelService {
     onLog("Proxy SOCKS5 SlowDNS actif sur 127.0.0.1:$localSocksPort");
 
     _socksServer!.listen((Socket clientSock) {
+      _track(clientSock);
       _handleSocks5Client(clientSock, udpgwPort, onLog);
     });
 
@@ -1686,6 +1768,12 @@ class SshPayloadTunnelService {
       await _bridgeServer?.close();
     } catch (_) {}
     _bridgeServer = null;
+    for (final s in _activeSockets.toList()) {
+      try {
+        s.destroy();
+      } catch (_) {}
+    }
+    _activeSockets.clear();
   }
 }
 
